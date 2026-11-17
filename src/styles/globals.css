@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Color Tokens (DESIGN.md 60-30-10 Editorial Print Palette) */
+  --color-primary: #111827;
+  --color-on-primary: #ffffff;
+  --color-secondary: #4b5563;
+  --color-on-secondary: #ffffff;
+  --color-tertiary: #0d6e4f;
+  --color-on-tertiary: #ffffff;
+  --color-neutral: #faf9f6;
+  --color-surface: #ffffff;
+  --color-on-surface: #111827;
+  --color-surface-subtle: #f3f1ec;
+  --color-outline: #e5e7eb;
+  --color-warning: #b45309;
+  --color-on-warning: #ffffff;
+  --color-error: #b91c1c;
+  --color-on-error: #ffffff;
+
+  /* Typography Families */
+  --font-serif: var(--font-instrument-serif), Georgia, serif;
+  --font-sans: var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Border Radii */
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* Elevation */
+  --shadow-a4: 0 4px 20px rgba(17, 24, 39, 0.06);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-neutral);
+    color: var(--color-on-surface);
+  }
+}
+
+.tabular-metric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Strict A4 Vector Print Rules (ADR-0002) */
+@page {
+  size: A4 portrait;
+  margin: 14mm 16mm;
+}
+
+@media print {
+  html,
+  body {
+    background-color: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  #aksara-a4-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0px !important;
+    box-shadow: none !important;
+  }
+
+  .cv-entry {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

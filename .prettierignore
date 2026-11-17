@@ -1,0 +1,12 @@
+.next
+out
+build
+coverage
+playwright-report
+test-results
+node_modules
+package-lock.json
+LICENSE
+docs
+README.md
+DESIGN.md
