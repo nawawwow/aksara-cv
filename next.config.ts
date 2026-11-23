@@ -4,11 +4,11 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV !== "production";
 
 function getLocalDevOrigins(): string[] {
-  const origins = new Set<string>();
+  const origins = new Set<string>(["localhost", "127.0.0.1"]);
   const interfaces = os.networkInterfaces();
   for (const entries of Object.values(interfaces)) {
     for (const entry of entries ?? []) {
-      if (entry.family === "IPv4" && !entry.internal && entry.address) {
+      if (entry.family === "IPv4" && entry.address) {
         origins.add(entry.address);
       }
     }
@@ -55,6 +55,14 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=()",
   },
+  ...(!isDev
+    ? [
+        {
+          key: "Strict-Transport-Security",
+          value: "max-age=63072000; includeSubDomains; preload",
+        },
+      ]
+    : []),
 ];
 
 const nextConfig: NextConfig = {
