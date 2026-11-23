@@ -30,9 +30,11 @@ import {
   type CvSectionKey,
 } from "@/lib/cv-schema";
 import { downloadDocxFile, triggerA4PdfPrint } from "@/lib/export-pdf";
+import { ConfirmDialog } from "./confirm-dialog";
 import { MobileNavDrawer } from "./mobile-nav-drawer";
 
 type OpenMenu = "drafts" | "samples" | "sections" | "export" | null;
+type PendingConfirmAction = "reset" | "delete" | null;
 
 export interface DocsHeaderBarProps {
   drafts: CvDocument[];
@@ -82,6 +84,7 @@ export function DocsHeaderBar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction>(null);
   const [exportingDocx, setExportingDocx] = useState(false);
 
   const labels = getSectionLabels(activeDraft.cvLocale);
@@ -94,13 +97,17 @@ export function DocsHeaderBar({
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenMenu(null);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpenMenu(null);
+      }
     };
     document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
     };
   }, [openMenu]);
 
@@ -125,16 +132,13 @@ export function DocsHeaderBar({
     const json = onExportJson();
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
-    try {
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${activeDraft.draftTitle.replace(/[^a-zA-Z0-9-_]+/g, "-") || "aksara-cv-harvard"}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeDraft.draftTitle.replace(/[^a-zA-Z0-9-_]+/g, "-") || "aksara-cv-harvard"}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleJsonImport = (event: ChangeEvent<HTMLInputElement>) => {
@@ -165,8 +169,8 @@ export function DocsHeaderBar({
         ref={toolbarRef}
         className="no-print sticky top-0 z-40 border-b border-outline bg-surface shadow-[0_1px_4px_rgba(17,24,39,0.04)]"
       >
-        {/* Tier 1: Ultra-slim 52px bar on mobile (< md), Google Docs header on desktop (>= md) */}
-        <div className="mx-auto flex h-[52px] max-w-[1280px] items-center justify-between gap-2 px-2.5 md:h-auto md:gap-3 md:px-6 md:py-2.5">
+        {/* Tier 1: Compact 56px bar with 44px touch targets on mobile (< md), Google Docs header on desktop (>= md) */}
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-2 px-2 md:h-auto md:gap-3 md:px-6 md:py-2.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-3">
             {/* Mobile Hamburger Menu Trigger */}
             <button
@@ -177,7 +181,7 @@ export function DocsHeaderBar({
               }}
               aria-label="Buka menu editor"
               aria-expanded={mobileMenuOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-outline bg-surface text-primary transition-colors hover:bg-neutral md:hidden"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-outline bg-surface text-primary transition-colors hover:bg-neutral md:hidden"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -199,14 +203,19 @@ export function DocsHeaderBar({
                 type="text"
                 aria-label="Judul dokumen draf CV"
                 value={activeDraft.draftTitle}
-                onChange={(e) => onUpdateActive({ draftTitle: e.target.value || "CV Harvard" })}
+                onChange={(e) => onUpdateActive({ draftTitle: e.target.value })}
+                onBlur={(e) => {
+                  if (!e.target.value.trim()) {
+                    onUpdateActive({ draftTitle: "CV Harvard" });
+                  }
+                }}
                 placeholder="Judul Dokumen CV"
-                className="w-full max-w-[260px] truncate rounded-sm border border-transparent px-1.5 py-1 text-sm font-semibold text-primary hover:border-outline focus:border-tertiary focus:bg-neutral focus:outline-none md:text-[15px]"
+                className="min-h-[38px] w-full max-w-[260px] truncate rounded-sm border border-transparent px-1.5 py-1 text-sm font-semibold text-primary hover:border-outline focus:border-tertiary focus:bg-neutral focus:outline-none md:min-h-0 md:text-[15px]"
               />
             </div>
           </div>
 
-          {/* Mobile Compact Quick Actions: ATS Pill + Unduh ▾ Dropdown */}
+          {/* Mobile Compact Quick Actions: ATS Pill + Unduh ▾ Dropdown (44px touch targets) */}
           <div className="flex shrink-0 items-center gap-1.5 md:hidden">
             <button
               type="button"
@@ -215,7 +224,7 @@ export function DocsHeaderBar({
                 onOpenAtsDrawer();
               }}
               aria-label={`Buka panel ATS, skor ${atsScore} dari 100`}
-              className="inline-flex h-9 items-center gap-1 rounded-full border border-outline bg-surface px-2 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary"
+              className="inline-flex h-11 items-center gap-1 rounded-full border border-outline bg-surface px-2.5 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary"
             >
               <Gauge className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
               <AtsBadge variant={scoreVariant} className="px-1.5 py-0 text-[11px]">
@@ -229,7 +238,7 @@ export function DocsHeaderBar({
                 aria-expanded={openMenu === "export"}
                 aria-haspopup="menu"
                 onClick={() => setOpenMenu(openMenu === "export" ? null : "export")}
-                className="inline-flex h-9 items-center gap-1 rounded-sm bg-tertiary px-2.5 text-[12.5px] font-semibold text-on-tertiary transition-colors hover:bg-tertiary/90"
+                className="inline-flex h-11 items-center gap-1 rounded-sm bg-tertiary px-3 text-[12.5px] font-semibold text-on-tertiary transition-colors hover:bg-tertiary/90"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Unduh</span>
@@ -383,8 +392,8 @@ export function DocsHeaderBar({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          onResetBlank();
                           setOpenMenu(null);
+                          setPendingConfirm("reset");
                         }}
                         className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
                       >
@@ -413,8 +422,8 @@ export function DocsHeaderBar({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          onDeleteDraft(activeDraft.id);
                           setOpenMenu(null);
+                          setPendingConfirm("delete");
                         }}
                         className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-error hover:bg-error/5"
                       >
@@ -607,12 +616,34 @@ export function DocsHeaderBar({
         onCreateDraft={onCreateDraft}
         onPreviewSample={onPreviewSample}
         onDuplicateDraft={onDuplicateDraft}
-        onDeleteDraft={onDeleteDraft}
-        onResetBlank={onResetBlank}
+        onDeleteDraft={() => setPendingConfirm("delete")}
+        onResetBlank={() => setPendingConfirm("reset")}
         onLocaleChange={setLocale}
         onToggleSection={onToggleSection}
         onExportJson={handleJsonExport}
         onTriggerImportJson={() => fileInputRef.current?.click()}
+      />
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        title={pendingConfirm === "delete" ? "Hapus draf CV ini?" : "Kosongkan seluruh isi lembar?"}
+        description={
+          pendingConfirm === "delete"
+            ? `Draf "${activeDraft.draftTitle || "CV Harvard"}" akan dihapus permanen dari penyimpanan browser ini.`
+            : `Seluruh isian pada draf "${activeDraft.draftTitle || "CV Harvard"}" akan direset menjadi lembar kosong baru.`
+        }
+        confirmLabel={pendingConfirm === "delete" ? "Ya, Hapus Draf" : "Ya, Kosongkan"}
+        variant="danger"
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm;
+          setPendingConfirm(null);
+          if (action === "delete") {
+            onDeleteDraft(activeDraft.id);
+          } else if (action === "reset") {
+            onResetBlank();
+          }
+        }}
       />
     </>
   );

@@ -45,13 +45,17 @@ export function ZoomControls({
       }
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", handleOutside);
-    window.addEventListener("keydown", handleKey);
+    window.addEventListener("keydown", handleKey, true);
     return () => {
       document.removeEventListener("mousedown", handleOutside);
-      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("keydown", handleKey, true);
     };
   }, [menuOpen]);
 

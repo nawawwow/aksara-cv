@@ -139,6 +139,13 @@ function moveItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
   return copy;
 }
 
+function getControlInverseScale(effectiveZoom: number): number {
+  if (!Number.isFinite(effectiveZoom) || effectiveZoom >= 0.75 || effectiveZoom <= 0) {
+    return 1;
+  }
+  return Math.min(2.6, Math.ceil((1 / effectiveZoom) * 100) / 100);
+}
+
 function HarvardSectionHeader({
   title,
   onAdd,
@@ -159,7 +166,7 @@ function HarvardSectionHeader({
         <button
           type="button"
           onClick={onAdd}
-          className="no-print absolute right-0 bottom-0.5 inline-flex items-center gap-1 rounded-sm bg-surface/95 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-tertiary opacity-75 transition-opacity hover:bg-tertiary/10 hover:opacity-100 focus-visible:opacity-100"
+          className="no-print absolute right-0 bottom-0.5 inline-flex h-6 items-center gap-1 rounded-sm bg-surface/95 px-2 font-sans text-[11px] font-semibold text-tertiary opacity-80 transition-opacity hover:bg-tertiary/10 hover:opacity-100 focus-visible:opacity-100"
         >
           <Plus className="h-3 w-3" aria-hidden="true" />
           <span>{addLabel ?? "Tambah"}</span>
@@ -172,12 +179,15 @@ function HarvardSectionHeader({
 /**
  * Zero-height floating entry action bar anchored above the top-right edge of each list entry.
  * Consumes 0px in normal document flow so the live A4 layout matches the exported PDF 1:1.
+ * Applies inverse-scale compensation when the canvas is zoomed out (< 75%) so touch targets
+ * remain >= 24px visually on mobile viewports.
  */
 function EntryControls({
   index,
   total,
   label,
   addBulletLabel,
+  controlScale = 1,
   onAddBullet,
   onMoveUp,
   onMoveDown,
@@ -187,49 +197,57 @@ function EntryControls({
   total: number;
   label: string;
   addBulletLabel: string;
+  controlScale?: number;
   onAddBullet: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onDelete: () => void;
 }) {
   return (
-    <div className="no-print pointer-events-none absolute -top-6 right-0 z-20 flex items-center gap-0.5 pb-1 font-sans opacity-0 transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100">
+    <div
+      style={
+        controlScale > 1
+          ? { transform: `scale(${controlScale})`, transformOrigin: "bottom right" }
+          : undefined
+      }
+      className="no-print pointer-events-none absolute -top-7 right-0 z-20 flex items-center gap-0.5 pb-1 font-sans opacity-0 transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100"
+    >
       <div className="flex items-center gap-0.5 rounded-sm border border-outline bg-surface p-0.5 shadow-sm">
         <button
           type="button"
           onClick={onAddBullet}
           aria-label={`Tambah poin pada ${label}`}
-          className="inline-flex h-5 items-center gap-0.5 rounded-sm px-1.5 text-[10.5px] font-semibold text-tertiary hover:bg-tertiary/10"
+          className="inline-flex h-6 items-center gap-0.5 rounded-sm px-2 text-[11px] font-semibold text-tertiary hover:bg-tertiary/10"
         >
-          <Plus className="h-3 w-3" aria-hidden="true" />
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{addBulletLabel}</span>
         </button>
-        <span className="h-3.5 w-px bg-outline" aria-hidden="true" />
+        <span className="h-4 w-px bg-outline" aria-hidden="true" />
         <button
           type="button"
           disabled={index === 0}
           onClick={onMoveUp}
           aria-label={`Naikkan ${label}`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:opacity-35"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:opacity-35"
         >
-          <ArrowUp className="h-3 w-3" aria-hidden="true" />
+          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           disabled={index === total - 1}
           onClick={onMoveDown}
           aria-label={`Turunkan ${label}`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:opacity-35"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:opacity-35"
         >
-          <ArrowDown className="h-3 w-3" aria-hidden="true" />
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={onDelete}
           aria-label={`Hapus ${label}`}
-          className="inline-flex h-5 items-center gap-0.5 rounded-sm px-1.5 text-[10.5px] font-medium text-error hover:bg-error/10"
+          className="inline-flex h-6 items-center gap-0.5 rounded-sm px-2 text-[11px] font-medium text-error hover:bg-error/10"
         >
-          <Trash2 className="h-3 w-3" aria-hidden="true" />
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Hapus</span>
         </button>
       </div>
@@ -240,13 +258,14 @@ function EntryControls({
 /**
  * Print-parity bullet editor: zero in-flow buttons below the list.
  * Supports Enter to add a new bullet, Backspace on empty bullet to delete,
- * and floating overlay AI / delete micro-buttons on hover or focus.
+ * and floating overlay AI / delete buttons (>= 24px) on hover or focus.
  */
 function BulletListEditor({
   bullets,
   placeholder,
   ariaPrefix,
   aiEnabled,
+  controlScale = 1,
   onChange,
   onRequestAi,
 }: {
@@ -254,6 +273,7 @@ function BulletListEditor({
   placeholder: string;
   ariaPrefix: string;
   aiEnabled?: boolean;
+  controlScale?: number;
   onChange: (next: string[]) => void;
   onRequestAi?: (bulletIndex: number, rawText: string) => void;
 }) {
@@ -298,16 +318,23 @@ function BulletListEditor({
               onChange={(val) => onChange(bullets.map((item, idx) => (idx === bIdx ? val : item)))}
               className="text-[11.5px] leading-[1.45] text-black"
             />
-            <div className="no-print pointer-events-none absolute top-0 right-0 z-20 flex items-center gap-0.5 rounded-sm bg-surface/95 pl-1 font-sans opacity-0 shadow-xs transition-opacity group-focus-within/bullet:pointer-events-auto group-focus-within/bullet:opacity-100 group-hover/bullet:pointer-events-auto group-hover/bullet:opacity-100">
+            <div
+              style={
+                controlScale > 1
+                  ? { transform: `scale(${controlScale})`, transformOrigin: "top right" }
+                  : undefined
+              }
+              className="no-print pointer-events-none absolute top-0 right-0 z-20 flex items-center gap-0.5 rounded-sm bg-surface/95 pl-1 font-sans opacity-0 shadow-xs transition-opacity group-focus-within/bullet:pointer-events-auto group-focus-within/bullet:opacity-100 group-hover/bullet:pointer-events-auto group-hover/bullet:opacity-100"
+            >
               {aiEnabled && onRequestAi && bullet.trim().length >= 6 ? (
                 <button
                   type="button"
                   onClick={() => onRequestAi(bIdx, bullet)}
                   aria-label={`Bantu AI perbaiki ${ariaPrefix} poin ${bIdx + 1}`}
                   title="Sempurnakan kalimat dengan AI"
-                  className="inline-flex h-5 items-center gap-1 rounded-sm border border-tertiary/40 bg-tertiary/10 px-1.5 text-[10px] font-semibold text-tertiary hover:bg-tertiary/20"
+                  className="inline-flex h-6 items-center gap-1 rounded-sm border border-tertiary/40 bg-tertiary/10 px-2 text-[10.5px] font-semibold text-tertiary hover:bg-tertiary/20"
                 >
-                  <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
                   <span>AI</span>
                 </button>
               ) : null}
@@ -316,9 +343,9 @@ function BulletListEditor({
                   type="button"
                   onClick={() => onChange(bullets.filter((_, idx) => idx !== bIdx))}
                   aria-label={`Hapus ${ariaPrefix} poin ${bIdx + 1}`}
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-secondary hover:bg-error/10 hover:text-error"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-secondary hover:bg-error/10 hover:text-error"
                 >
-                  <X className="h-3 w-3" aria-hidden="true" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               ) : null}
             </div>
@@ -356,6 +383,7 @@ function ContactInlineInput({
 export interface HarvardInlineSheetProps {
   doc: CvDocument;
   aiEnabled: boolean;
+  effectiveZoom?: number;
   fullNameInputRef?: RefObject<HTMLInputElement | null>;
   onUpdate: (patch: Partial<CvDocument>) => void;
   onRequestAiRewrite: (target: AiRewriteTarget) => void;
@@ -369,6 +397,7 @@ export interface HarvardInlineSheetProps {
 export function HarvardInlineSheet({
   doc,
   aiEnabled,
+  effectiveZoom = 1,
   fullNameInputRef,
   onUpdate,
   onRequestAiRewrite,
@@ -376,6 +405,7 @@ export function HarvardInlineSheet({
 }: HarvardInlineSheetProps) {
   const labels = getSectionLabels(doc.cvLocale);
   const ph = PLACEHOLDERS[doc.cvLocale];
+  const controlScale = getControlInverseScale(effectiveZoom);
   const flowRef = useRef<HTMLDivElement>(null);
   const certRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -612,6 +642,7 @@ export function HarvardInlineSheet({
                         total={doc.experiences.length}
                         label={`pengalaman ${idx + 1}`}
                         addBulletLabel={ph.addBullet}
+                        controlScale={controlScale}
                         onAddBullet={() =>
                           updateExperiences(
                             doc.experiences.map((item) =>
@@ -694,6 +725,7 @@ export function HarvardInlineSheet({
                       placeholder={ph.expBullet}
                       ariaPrefix={`Pengalaman ${idx + 1}`}
                       aiEnabled={aiEnabled}
+                      controlScale={controlScale}
                       onChange={(highlights) =>
                         updateExperiences(
                           doc.experiences.map((item) =>
@@ -751,6 +783,7 @@ export function HarvardInlineSheet({
                         total={(doc.projects ?? []).length}
                         label={`proyek ${idx + 1}`}
                         addBulletLabel={ph.addBullet}
+                        controlScale={controlScale}
                         onAddBullet={() =>
                           updateProjects(
                             (doc.projects ?? []).map((item) =>
@@ -833,6 +866,7 @@ export function HarvardInlineSheet({
                       placeholder={ph.projectBullet}
                       ariaPrefix={`Proyek ${idx + 1}`}
                       aiEnabled={aiEnabled}
+                      controlScale={controlScale}
                       onChange={(highlights) =>
                         updateProjects(
                           (doc.projects ?? []).map((item) =>
@@ -881,148 +915,169 @@ export function HarvardInlineSheet({
               />
 
               <div className="flex flex-col gap-2.5">
-                {doc.educations.map((edu, idx) => (
-                  <article
-                    key={edu.id}
-                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
-                  >
-                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
-                      <EntryControls
-                        index={idx}
-                        total={doc.educations.length}
-                        label={`pendidikan ${idx + 1}`}
-                        addBulletLabel={ph.addBullet}
-                        onAddBullet={() =>
+                {doc.educations.map((edu, idx) => {
+                  const degreeChars = Math.min(
+                    Math.max((edu.degree || ph.degree).length + 2, 4),
+                    18
+                  );
+                  const gpaChars = Math.min(Math.max((edu.gpa || ph.gpa).length + 2, 9), 20);
+                  const eduPeriodChars = Math.min(
+                    Math.max((edu.period || ph.period).length + 2, 11),
+                    24
+                  );
+
+                  return (
+                    <article
+                      key={edu.id}
+                      className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                    >
+                      <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                        <EntryControls
+                          index={idx}
+                          total={doc.educations.length}
+                          label={`pendidikan ${idx + 1}`}
+                          addBulletLabel={ph.addBullet}
+                          controlScale={controlScale}
+                          onAddBullet={() =>
+                            updateEducations(
+                              doc.educations.map((item) =>
+                                item.id === edu.id
+                                  ? {
+                                      ...item,
+                                      highlights: [
+                                        ...(item.highlights && item.highlights.length > 0
+                                          ? item.highlights
+                                          : [""]),
+                                        "",
+                                      ],
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                          onMoveUp={() => updateEducations(moveItem(doc.educations, idx, idx - 1))}
+                          onMoveDown={() =>
+                            updateEducations(moveItem(doc.educations, idx, idx + 1))
+                          }
+                          onDelete={() =>
+                            updateEducations(doc.educations.filter((item) => item.id !== edu.id))
+                          }
+                        />
+
+                        <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                          <InlineText
+                            label={`Institusi pendidikan ${idx + 1}`}
+                            value={edu.institution}
+                            placeholder={ph.institution}
+                            onChange={(institution) =>
+                              updateEducations(
+                                doc.educations.map((item) =>
+                                  item.id === edu.id ? { ...item, institution } : item
+                                )
+                              )
+                            }
+                            className="w-full text-[12px] leading-snug font-bold text-black"
+                          />
+                          <InlineText
+                            label={`Lokasi pendidikan ${idx + 1}`}
+                            value={edu.location ?? ""}
+                            placeholder={ph.location}
+                            onChange={(location) =>
+                              updateEducations(
+                                doc.educations.map((item) =>
+                                  item.id === edu.id ? { ...item, location } : item
+                                )
+                              )
+                            }
+                            className="w-44 text-right text-[11px] leading-snug text-black"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                          <div className="flex flex-wrap items-baseline gap-0.5">
+                            <InlineText
+                              label={`Jenjang pendidikan ${idx + 1}`}
+                              value={edu.degree}
+                              placeholder={ph.degree}
+                              style={{ width: `${degreeChars}ch`, maxWidth: "100%" }}
+                              onChange={(degree) =>
+                                updateEducations(
+                                  doc.educations.map((item) =>
+                                    item.id === edu.id ? { ...item, degree } : item
+                                  )
+                                )
+                              }
+                              className="text-[11.5px] leading-snug font-semibold text-black italic"
+                            />
+                            <InlineText
+                              label={`Jurusan pendidikan ${idx + 1}`}
+                              value={edu.fieldOfStudy ?? ""}
+                              placeholder={ph.fieldOfStudy}
+                              onChange={(fieldOfStudy) =>
+                                updateEducations(
+                                  doc.educations.map((item) =>
+                                    item.id === edu.id ? { ...item, fieldOfStudy } : item
+                                  )
+                                )
+                              }
+                              className="min-w-[140px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
+                            />
+                          </div>
+
+                          <div className="flex items-baseline justify-end gap-1">
+                            <InlineText
+                              label={`IPK pendidikan ${idx + 1}`}
+                              value={edu.gpa ?? ""}
+                              placeholder={ph.gpa}
+                              style={{ width: `${gpaChars}ch`, maxWidth: "100%" }}
+                              onChange={(gpa) =>
+                                updateEducations(
+                                  doc.educations.map((item) =>
+                                    item.id === edu.id ? { ...item, gpa } : item
+                                  )
+                                )
+                              }
+                              className="text-right text-[11px] leading-snug text-black italic"
+                            />
+                            <span aria-hidden="true" className="text-[11px] text-secondary">
+                              ·
+                            </span>
+                            <InlineText
+                              label={`Periode pendidikan ${idx + 1}`}
+                              value={edu.period}
+                              placeholder={ph.period}
+                              style={{ width: `${eduPeriodChars}ch`, maxWidth: "100%" }}
+                              onChange={(period) =>
+                                updateEducations(
+                                  doc.educations.map((item) =>
+                                    item.id === edu.id ? { ...item, period } : item
+                                  )
+                                )
+                              }
+                              className="text-right text-[11px] leading-snug text-black italic"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <BulletListEditor
+                        bullets={
+                          edu.highlights && edu.highlights.length > 0 ? edu.highlights : [""]
+                        }
+                        placeholder={ph.eduHighlight}
+                        ariaPrefix={`Pendidikan ${idx + 1}`}
+                        controlScale={controlScale}
+                        onChange={(highlights) =>
                           updateEducations(
                             doc.educations.map((item) =>
-                              item.id === edu.id
-                                ? {
-                                    ...item,
-                                    highlights: [
-                                      ...(item.highlights && item.highlights.length > 0
-                                        ? item.highlights
-                                        : [""]),
-                                      "",
-                                    ],
-                                  }
-                                : item
+                              item.id === edu.id ? { ...item, highlights } : item
                             )
                           )
-                        }
-                        onMoveUp={() => updateEducations(moveItem(doc.educations, idx, idx - 1))}
-                        onMoveDown={() => updateEducations(moveItem(doc.educations, idx, idx + 1))}
-                        onDelete={() =>
-                          updateEducations(doc.educations.filter((item) => item.id !== edu.id))
                         }
                       />
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Institusi pendidikan ${idx + 1}`}
-                          value={edu.institution}
-                          placeholder={ph.institution}
-                          onChange={(institution) =>
-                            updateEducations(
-                              doc.educations.map((item) =>
-                                item.id === edu.id ? { ...item, institution } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[12px] leading-snug font-bold text-black"
-                        />
-                        <InlineText
-                          label={`Lokasi pendidikan ${idx + 1}`}
-                          value={edu.location ?? ""}
-                          placeholder={ph.location}
-                          onChange={(location) =>
-                            updateEducations(
-                              doc.educations.map((item) =>
-                                item.id === edu.id ? { ...item, location } : item
-                              )
-                            )
-                          }
-                          className="w-44 text-right text-[11px] leading-snug text-black"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <div className="flex flex-wrap items-baseline gap-1">
-                          <InlineText
-                            label={`Jenjang pendidikan ${idx + 1}`}
-                            value={edu.degree}
-                            placeholder={ph.degree}
-                            onChange={(degree) =>
-                              updateEducations(
-                                doc.educations.map((item) =>
-                                  item.id === edu.id ? { ...item, degree } : item
-                                )
-                              )
-                            }
-                            className="w-16 text-[11.5px] leading-snug font-semibold text-black italic"
-                          />
-                          <InlineText
-                            label={`Jurusan pendidikan ${idx + 1}`}
-                            value={edu.fieldOfStudy ?? ""}
-                            placeholder={ph.fieldOfStudy}
-                            onChange={(fieldOfStudy) =>
-                              updateEducations(
-                                doc.educations.map((item) =>
-                                  item.id === edu.id ? { ...item, fieldOfStudy } : item
-                                )
-                              )
-                            }
-                            className="min-w-[160px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
-                          />
-                        </div>
-
-                        <div className="flex items-baseline justify-end gap-1">
-                          <InlineText
-                            label={`IPK pendidikan ${idx + 1}`}
-                            value={edu.gpa ?? ""}
-                            placeholder={ph.gpa}
-                            onChange={(gpa) =>
-                              updateEducations(
-                                doc.educations.map((item) =>
-                                  item.id === edu.id ? { ...item, gpa } : item
-                                )
-                              )
-                            }
-                            className="w-24 text-right text-[11px] leading-snug text-black italic"
-                          />
-                          <span aria-hidden="true" className="text-[11px] text-secondary">
-                            ·
-                          </span>
-                          <InlineText
-                            label={`Periode pendidikan ${idx + 1}`}
-                            value={edu.period}
-                            placeholder={ph.period}
-                            onChange={(period) =>
-                              updateEducations(
-                                doc.educations.map((item) =>
-                                  item.id === edu.id ? { ...item, period } : item
-                                )
-                              )
-                            }
-                            className="w-32 text-right text-[11px] leading-snug text-black italic"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <BulletListEditor
-                      bullets={edu.highlights && edu.highlights.length > 0 ? edu.highlights : [""]}
-                      placeholder={ph.eduHighlight}
-                      ariaPrefix={`Pendidikan ${idx + 1}`}
-                      onChange={(highlights) =>
-                        updateEducations(
-                          doc.educations.map((item) =>
-                            item.id === edu.id ? { ...item, highlights } : item
-                          )
-                        )
-                      }
-                    />
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1061,6 +1116,7 @@ export function HarvardInlineSheet({
                         total={doc.organizations.length}
                         label={`organisasi ${idx + 1}`}
                         addBulletLabel={ph.addBullet}
+                        controlScale={controlScale}
                         onAddBullet={() =>
                           updateOrganizations(
                             doc.organizations.map((item) =>
@@ -1147,6 +1203,7 @@ export function HarvardInlineSheet({
                       placeholder={ph.orgBullet}
                       ariaPrefix={`Organisasi ${idx + 1}`}
                       aiEnabled={aiEnabled}
+                      controlScale={controlScale}
                       onChange={(highlights) =>
                         updateOrganizations(
                           doc.organizations.map((item) =>
@@ -1195,7 +1252,7 @@ export function HarvardInlineSheet({
               <HarvardSectionHeader
                 title={labels.certifications}
                 addLabel={ph.addEntry}
-                onAdd={() => onUpdate({ certifications: [...doc.certifications, ""] })}
+                onAdd={() => onUpdate({ certifications: [...certificationsList, ""] })}
               />
               <ul className="ml-4 list-disc space-y-0.5 text-[11.5px] leading-[1.45] text-black">
                 {certificationsList.map((cert, idx) => (
@@ -1218,18 +1275,26 @@ export function HarvardInlineSheet({
                         }}
                         className="w-full text-[11.5px] leading-[1.45] text-black"
                       />
-                      {doc.certifications.length > 1 ? (
+                      {certificationsList.length > 1 ? (
                         <button
                           type="button"
                           onClick={() =>
                             onUpdate({
-                              certifications: doc.certifications.filter((_, i) => i !== idx),
+                              certifications: certificationsList.filter((_, i) => i !== idx),
                             })
                           }
+                          style={
+                            controlScale > 1
+                              ? {
+                                  transform: `scale(${controlScale})`,
+                                  transformOrigin: "top right",
+                                }
+                              : undefined
+                          }
                           aria-label={`Hapus sertifikasi ${idx + 1}`}
-                          className="no-print pointer-events-none absolute top-0 right-0 z-20 inline-flex h-5 w-5 items-center justify-center rounded-sm bg-surface/95 text-secondary opacity-0 shadow-xs transition-opacity group-focus-within/cert:pointer-events-auto group-focus-within/cert:opacity-100 group-hover/cert:pointer-events-auto group-hover/cert:opacity-100 hover:bg-error/10 hover:text-error"
+                          className="no-print pointer-events-none absolute top-0 right-0 z-20 inline-flex h-6 w-6 items-center justify-center rounded-sm bg-surface/95 text-secondary opacity-0 shadow-xs transition-opacity group-focus-within/cert:pointer-events-auto group-focus-within/cert:opacity-100 group-hover/cert:pointer-events-auto group-hover/cert:opacity-100 hover:bg-error/10 hover:text-error"
                         >
-                          <X className="h-3 w-3" aria-hidden="true" />
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       ) : null}
                     </div>

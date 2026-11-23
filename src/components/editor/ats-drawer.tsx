@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useRef } from "react";
 import { X } from "lucide-react";
 import { AtsTelemetryPanel } from "@/components/ats";
 import { Button } from "@/components/ui";
 import type { CvDocument } from "@/lib/cv-schema";
+import { useDialogA11y } from "./use-dialog-a11y";
 
 export interface AtsDrawerProps {
   open: boolean;
@@ -25,14 +26,13 @@ export function AtsDrawer({
   onJobDescriptionChange,
   onClose,
 }: AtsDrawerProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const panelRef = useRef<HTMLElement>(null);
+
+  useDialogA11y({
+    open,
+    containerRef: panelRef,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -46,7 +46,11 @@ export function AtsDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside className="flex h-full w-full max-w-md flex-col border-l border-outline bg-neutral shadow-2xl">
+      <aside
+        ref={panelRef}
+        tabIndex={-1}
+        className="flex h-full w-full max-w-md flex-col border-l border-outline bg-neutral shadow-2xl focus:outline-none"
+      >
         <div className="flex items-center justify-between border-b border-outline bg-surface px-5 py-3.5">
           <div>
             <h2 className="text-sm font-bold text-primary">Diagnostik ATS &amp; Kata Kunci</h2>

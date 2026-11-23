@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useRef } from "react";
 import {
   Check,
   Copy,
@@ -22,6 +22,7 @@ import {
   type CvLocale,
   type CvSectionKey,
 } from "@/lib/cv-schema";
+import { useDialogA11y } from "./use-dialog-a11y";
 
 export interface MobileNavDrawerProps {
   open: boolean;
@@ -62,14 +63,13 @@ export function MobileNavDrawer({
   onExportJson,
   onTriggerImportJson,
 }: MobileNavDrawerProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  const panelRef = useRef<HTMLElement>(null);
+
+  useDialogA11y({
+    open,
+    containerRef: panelRef,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -86,7 +86,11 @@ export function MobileNavDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside className="flex h-full w-[86vw] max-w-[320px] flex-col border-r border-outline bg-surface shadow-2xl">
+      <aside
+        ref={panelRef}
+        tabIndex={-1}
+        className="flex h-full w-[86vw] max-w-[320px] flex-col border-r border-outline bg-surface shadow-2xl focus:outline-none"
+      >
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-outline px-4 py-3">
           <div className="flex items-center gap-2">

@@ -17,7 +17,7 @@ export function computeFitZoom(availableWidthPx: number, paddingPx = 32): number
   if (!Number.isFinite(availableWidthPx) || availableWidthPx <= 0) return 1;
   const usable = Math.max(200, availableWidthPx - paddingPx);
   const raw = usable / A4_PAGE_WIDTH_PX;
-  return Math.min(1, Math.max(MIN_ZOOM, Math.round(raw * 100) / 100));
+  return Math.min(1, Math.max(MIN_ZOOM, Math.floor(raw * 100) / 100));
 }
 
 export function stepZoomIn(current: number): number {

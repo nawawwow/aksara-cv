@@ -4,7 +4,10 @@ import { useCvStore } from "@/store/cv-store";
 import { CvEditorWorkspace } from "./cv-editor-workspace";
 
 describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
+  const originalEnableAi = process.env.NEXT_PUBLIC_ENABLE_AI;
+
   beforeEach(() => {
+    delete process.env.NEXT_PUBLIC_ENABLE_AI;
     window.localStorage.clear();
     window.sessionStorage.clear();
     const firstId = useCvStore.getState().createDraft("sample-software-engineer");
@@ -17,6 +20,11 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
   });
 
   afterEach(() => {
+    if (originalEnableAi === undefined) {
+      delete process.env.NEXT_PUBLIC_ENABLE_AI;
+    } else {
+      process.env.NEXT_PUBLIC_ENABLE_AI = originalEnableAi;
+    }
     vi.restoreAllMocks();
   });
 
@@ -67,10 +75,15 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(screen.getByText("Kubernetes")).toBeInTheDocument();
   });
 
-  it("rewrites an inline experience bullet via AI Co-Writer and applies the selected suggestion", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
+  it("hides AI Co-Writer triggers by default while AI is held opt-in", () => {
+    render(<CvEditorWorkspace />);
+    expect(screen.queryByRole("button", { name: /Bantu AI perbaiki/i })).not.toBeInTheDocument();
+  });
+
+  it("rewrites an inline experience bullet via AI Co-Writer when opted-in and avoids BYOK keystroke fetch storms", async () => {
+    process.env.NEXT_PUBLIC_ENABLE_AI = "true";
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
         new Response(
           JSON.stringify({
             source: "fallback",
@@ -83,6 +96,7 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
         )
       )
     );
+    vi.stubGlobal("fetch", fetchMock);
 
     render(<CvEditorWorkspace />);
 
@@ -94,6 +108,15 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
         screen.getByText("Mengoptimalkan pipeline build Next.js sehingga waktu deploy turun 45%.")
       ).toBeInTheDocument();
     });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Typing into BYOK password input must NOT fire fetch on every keystroke
+    const byokInput = screen.getByLabelText(/Kunci API Gemini/i);
+    fireEvent.change(byokInput, { target: { value: "A" } });
+    fireEvent.change(byokInput, { target: { value: "AI" } });
+    fireEvent.change(byokInput, { target: { value: "AIzaTest" } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const applyButtons = screen.getAllByRole("button", { name: /Terapkan Poin Ini/i });
     fireEvent.click(applyButtons[0]!);
@@ -238,5 +261,67 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(modalZoomBtn).toHaveTextContent("100%");
     fireEvent.click(modal.getByRole("button", { name: /Perbesar zoom/i }));
     expect(modalZoomBtn).toHaveTextContent("125%");
+
+    // Pressing Escape when modal zoom popover is open closes ONLY the popover, keeping modal open
+    fireEvent.click(modalZoomBtn);
+    expect(modal.getByRole("menu", { name: /Pilih tingkat zoom/i })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(modal.queryByRole("menu", { name: /Pilih tingkat zoom/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: /Pratinjau contoh CV: Fresh Graduate Manajemen/i })
+    ).toBeInTheDocument();
+
+    // Ctrl+= while modal is open zooms the modal instead of the background editor
+    const mainZoomBtn = screen.getByTestId("zoom-percent-button");
+    expect(mainZoomBtn).toHaveTextContent("100%");
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    expect(modalZoomBtn).toHaveTextContent("150%");
+    expect(mainZoomBtn).toHaveTextContent("100%");
+  });
+
+  it("allows clearing draft title during typing, restores fallback on blur, and guards destructive actions with ConfirmDialog", () => {
+    render(<CvEditorWorkspace />);
+
+    const titleInput = screen.getByLabelText("Judul dokumen draf CV");
+    fireEvent.change(titleInput, { target: { value: "" } });
+    expect(titleInput).toHaveValue("");
+    fireEvent.blur(titleInput);
+    expect(titleInput).toHaveValue("CV Harvard");
+
+    // Guard Kosongkan Lembar Ini with ConfirmDialog
+    fireEvent.click(screen.getByRole("button", { name: /Draf \(1\)/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }));
+    const confirmDialog = screen.getByRole("alertdialog");
+    expect(confirmDialog).toBeInTheDocument();
+
+    // Canceling keeps fullName intact
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: /Batal/i }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
+
+    // Confirming clears the sheet
+    fireEvent.click(screen.getByRole("button", { name: /Draf \(1\)/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Ya, Kosongkan/i }));
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("");
+
+    // First click on + Tambah in an empty Certifications section immediately adds Sertifikasi 2
+    const certSection = screen.getByRole("region", { name: "Sertifikasi & Lisensi" });
+    fireEvent.click(within(certSection).getByRole("button", { name: /Tambah/i }));
+    expect(screen.getByLabelText("Sertifikasi 2")).toBeInTheDocument();
+  });
+
+  it("moves focus inside AtsDrawer and locks body scroll while open", () => {
+    render(<CvEditorWorkspace />);
+    const trigger = screen.getByRole("button", { name: /Skor ATS/i });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: /Panel Skor ATS/i });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.click(screen.getByRole("button", { name: /Tutup panel skor ATS/i }));
+    expect(document.body.style.overflow).toBe("");
   });
 });

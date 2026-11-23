@@ -55,11 +55,13 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
   const [errorToast, setErrorToast] = useState<ErrorToastItem | null>(null);
 
-  const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI !== "false";
+  const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI === "true";
+
+  const hasActiveModal = Boolean(previewSampleId || atsDrawerOpen || aiTarget);
 
   const zoom = useCanvasZoom(stageRef, {
     paddingPx: 32,
-    enableShortcuts: true,
+    enableShortcuts: !hasActiveModal,
   });
 
   const unscaledHeight = getStackedA4Height(pageCount);
@@ -195,6 +197,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
             <HarvardInlineSheet
               doc={activeDraft}
               aiEnabled={aiEnabled}
+              effectiveZoom={zoom.effectiveZoom}
               fullNameInputRef={fullNameInputRef}
               onUpdate={(patch) => updateActiveDraft(patch)}
               onRequestAiRewrite={setAiTarget}

@@ -6,9 +6,11 @@ describe("use-canvas-zoom math helpers", () => {
     expect(computeFitZoom(1440, 32)).toBe(1);
     expect(computeFitZoom(860, 32)).toBe(1);
 
-    // 390px phone with 32px horizontal padding -> 358 / 794 ≈ 0.45
+    // 390px phone with 32px horizontal padding -> floor(358 / 794 * 100) / 100 = 0.45
     expect(computeFitZoom(390, 32)).toBe(0.45);
-    expect(computeFitZoom(600, 32)).toBe(0.72);
+    // 388px SamplePreviewModal with 24px padding -> floor(364 / 794 * 100) / 100 = 0.45 (no 1px horizontal overflow)
+    expect(computeFitZoom(388, 24)).toBe(0.45);
+    expect(computeFitZoom(600, 32)).toBe(0.71);
     expect(computeFitZoom(100, 32)).toBe(MIN_ZOOM);
   });
 

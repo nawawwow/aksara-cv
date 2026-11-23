@@ -8,6 +8,7 @@ import { SAMPLE_CV_DRAFTS, getSampleCvById } from "@/lib/cv-fixtures";
 import type { CvDocument } from "@/lib/cv-schema";
 import { A4_PAGE_HEIGHT_PX, A4_PAGE_WIDTH_PX } from "./use-a4-pagination";
 import { useCanvasZoom } from "./use-canvas-zoom";
+import { useDialogA11y } from "./use-dialog-a11y";
 import { ZoomControls } from "./zoom-controls";
 
 export interface SamplePreviewModalProps {
@@ -28,6 +29,7 @@ function SamplePreviewDialog({
   onUseAsNewDraft: (sampleId: string) => void;
   onClose: () => void;
 }) {
+  const dialogPanelRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const sheetMeasureRef = useRef<HTMLDivElement>(null);
   const sampleMenuRef = useRef<HTMLDivElement>(null);
@@ -36,21 +38,15 @@ function SamplePreviewDialog({
 
   const zoom = useCanvasZoom(stageRef, {
     paddingPx: 24,
-    enableShortcuts: false,
+    enableShortcuts: true,
   });
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (sampleMenuOpen) {
-        setSampleMenuOpen(false);
-        return;
-      }
-      onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sampleMenuOpen, onClose]);
+  useDialogA11y({
+    open: true,
+    containerRef: dialogPanelRef,
+    onClose,
+    canCloseOnEscape: !sampleMenuOpen,
+  });
 
   useEffect(() => {
     if (!sampleMenuOpen) return;
@@ -59,8 +55,19 @@ function SamplePreviewDialog({
         setSampleMenuOpen(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setSampleMenuOpen(false);
+      }
+    };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEscape, true);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEscape, true);
+    };
   }, [sampleMenuOpen]);
 
   useEffect(() => {
@@ -96,19 +103,23 @@ function SamplePreviewDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative mx-auto flex h-full w-full max-w-[920px] flex-col overflow-hidden border border-outline bg-surface-subtle shadow-2xl sm:rounded-md">
-        {/* Compact 52px Single-Row Header on Mobile; Clean Header + Desktop Switcher on >= sm */}
+      <div
+        ref={dialogPanelRef}
+        tabIndex={-1}
+        className="relative mx-auto flex h-full w-full max-w-[920px] flex-col overflow-hidden border border-outline bg-surface-subtle shadow-2xl focus:outline-none sm:rounded-md"
+      >
+        {/* Compact 56px Single-Row Header with 44px touch targets on Mobile; Full Header on >= sm */}
         <div
           data-testid="sample-preview-header"
-          className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-outline bg-surface px-2.5 sm:h-auto sm:px-5 sm:py-3"
+          className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-outline bg-surface px-2 sm:h-auto sm:px-5 sm:py-3"
         >
           {/* Left: Close on mobile (moves to far right on desktop) + Sample Dropdown (mobile) / Title (desktop) */}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3">
             <button
               type="button"
               onClick={onClose}
               aria-label="Tutup pratinjau contoh"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary sm:order-3"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary sm:order-3 sm:h-10 sm:w-10"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -121,7 +132,7 @@ function SamplePreviewDialog({
                 aria-haspopup="menu"
                 aria-label={`Pilih contoh CV, saat ini ${cleanTitle}`}
                 onClick={() => setSampleMenuOpen((prev) => !prev)}
-                className="inline-flex h-9 max-w-full items-center gap-1 rounded-sm px-1.5 text-left text-[13.5px] font-bold text-primary transition-colors hover:bg-neutral"
+                className="inline-flex h-11 max-w-full items-center gap-1 rounded-sm px-1.5 text-left text-[13.5px] font-bold text-primary transition-colors hover:bg-neutral"
               >
                 <span className="truncate">{cleanTitle}</span>
                 <ChevronDown className="h-3.5 w-3.5 shrink-0 text-secondary" aria-hidden="true" />
@@ -173,11 +184,11 @@ function SamplePreviewDialog({
               <h2 className="truncate text-[15px] font-bold text-primary">{cleanTitle}</h2>
             </div>
 
-            {/* Primary CTA: compact on mobile, full label on desktop */}
+            {/* Primary CTA: 44px touch target on mobile, full label on desktop */}
             <Button
               variant="primary"
               onClick={() => onUseAsNewDraft(sample.id)}
-              className="min-h-[36px] shrink-0 px-2.5 text-[12.5px] sm:order-2 sm:min-h-[40px] sm:px-3.5 sm:text-[13px]"
+              className="min-h-[44px] shrink-0 px-3 text-[12.5px] sm:order-2 sm:min-h-[40px] sm:px-3.5 sm:text-[13px]"
             >
               <FilePlus2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               <span>
