@@ -28,47 +28,55 @@ describe("export-pdf & export-docx client helpers", () => {
     expect(document.title).toBe(originalTitle);
   });
 
-  it("downloads .docx file cleanly on HTTP 200 and surfaces Indonesian error on non-OK response", async () => {
-    const sample = SAMPLE_CV_DRAFTS[0]!;
-    const createObjectUrlMock = vi.fn(() => "blob:http://localhost/docx-1");
-    const revokeObjectUrlMock = vi.fn();
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL: createObjectUrlMock,
-      revokeObjectURL: revokeObjectUrlMock,
-    });
+  it("downloads .docx file cleanly on HTTP 200 and defers object URL revocation", async () => {
+    vi.useFakeTimers();
+    try {
+      const sample = SAMPLE_CV_DRAFTS[0]!;
+      const createObjectUrlMock = vi.fn(() => "blob:http://localhost/docx-1");
+      const revokeObjectUrlMock = vi.fn();
+      vi.stubGlobal("URL", {
+        ...URL,
+        createObjectURL: createObjectUrlMock,
+        revokeObjectURL: revokeObjectUrlMock,
+      });
 
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(new Uint8Array([80, 75, 3, 4]), {
-          status: 200,
-          headers: {
-            "Content-Disposition": 'attachment; filename="Raka-Pratama-CV.docx"',
-          },
-        })
-      )
-    );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(new Uint8Array([80, 75, 3, 4]), {
+            status: 200,
+            headers: {
+              "Content-Disposition": 'attachment; filename="Raka-Pratama-CV.docx"',
+            },
+          })
+        )
+      );
 
-    const okResult = await downloadDocxFile(sample);
-    expect(okResult).toEqual({ ok: true });
-    expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:http://localhost/docx-1");
+      const okResult = await downloadDocxFile(sample);
+      expect(okResult).toEqual({ ok: true });
+      expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectUrlMock).not.toHaveBeenCalled();
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ error: "Format email tidak valid." }), {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        })
-      )
-    );
+      vi.advanceTimersByTime(1000);
+      expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:http://localhost/docx-1");
 
-    const errResult = await downloadDocxFile(sample);
-    expect(errResult).toEqual({ ok: false, error: "Format email tidak valid." });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error: "Format email tidak valid." }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          })
+        )
+      );
+
+      const errResult = await downloadDocxFile(sample);
+      expect(errResult).toEqual({ ok: false, error: "Format email tidak valid." });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

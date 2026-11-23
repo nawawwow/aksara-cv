@@ -1,9 +1,10 @@
 # AksaraCV
 
-> **Platform pembuat CV ATS berbahasa Indonesia berbasis Next.js — gratis tanpa paywall saat unduh PDF/DOCX, dioptimalkan untuk standar Harvard, bantuan AI berbahasa Indonesia, dan pengeditan nyaman dari HP maupun desktop.**
+> **Google Docs-style Pure Harvard ATS CV studio berbahasa Indonesia berbasis Next.js — gratis tanpa paywall saat unduh PDF & DOCX, dengan lembaran A4 actual-fit multi-halaman, skor ATS live, dan kenyamanan penuh di HP maupun desktop.**
 
-[![Next.js](https://img.shields.io/badge/Next.js-15%2B-111827?style=flat-square&logo=next.js)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-0D6E4F?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Version](https://img.shields.io/badge/Version-1.0.0-111827?style=flat-square)](./CHANGELOG.md)
+[![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=flat-square&logo=next.js)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6-0D6E4F?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-0D6E4F?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Design System](https://img.shields.io/badge/Design_Spec-DESIGN.md-B45309?style=flat-square)](./DESIGN.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-4B5563?style=flat-square)](./LICENSE)
@@ -12,68 +13,80 @@
 
 ## Overview & Key Features
 
-**AksaraCV** is an Indonesian-language (`id-ID`) web application built to solve the primary friction faced by Indonesian job seekers: bloated CV builders that lock PDF downloads behind surprise paywalls and decorative templates that fail Applicant Tracking System (ATS) parsers.
+**AksaraCV** is a local-first, Indonesian-language (`id-ID`) web application built to eliminate two persistent pain points for job seekers: CV builders that lock PDF downloads behind surprise paywalls and decorative multi-column layouts that break Applicant Tracking System (ATS) parsers.
 
-All user-facing copy, CV templates, ATS diagnostics, and AI writing prompts are crafted natively in **Bahasa Indonesia** while maintaining an editorial visual system defined in [DESIGN.md](./DESIGN.md).
+All interface copy, guided placeholders, sample Indonesian profiles, and ATS diagnostics are authored natively in **Bahasa Indonesia**, adhering to the editorial visual language specified in [DESIGN.md](./DESIGN.md).
 
 ### Core Product Capabilities
 
-- **100% Bahasa Indonesia Interface:** Localized landing pages, guided form labels, action verbs (*kata kerja aktif*), and HR-ready Indonesian CV sections (*Ringkasan Profil*, *Pengalaman Kerja*, *Pendidikan*, *Organisasi*, *Keahlian*).
-- **Template CV ATS & Gaya Harvard:** Clean single-column print layouts (`0px` page corners) engineered for deterministic text extraction by ATS parsers without tables or floating text boxes.
-- **Gratis Tanpa Jebakan Paywall:** Real-time A4 preview and instant **PDF** / **DOCX** export with zero watermarks and no forced checkout at the download step.
-- **ATS Score & Keyword Checker:** Client-side and server-assisted scoring (`0–100`) evaluating section completeness, quantifiable impact metrics, and keyword match against a target *job description*.
-- **AI Co-Writer (Bahasa Indonesia):** Transforms raw bullet notes into concise, metric-driven Indonesian achievement statements tailored to the target role.
-- **Mobile-First Split Editor:** Sticky dual-pane editor on desktop (`>= 1024px`) and one-tap **Edit / Preview PDF** bottom switcher (`44px` touch targets) on smartphones.
+- **Google Docs-Style Inline Pure Harvard Editor (`/`):** Opens directly onto a centered, distraction-free Pure Harvard A4 canvas (`Source Serif 4`, crisp `0px` corners, single-column monochrome hierarchy, zero photo boxes) with accessible inline placeholder prompts.
+- **Actual-Fit Multi-Page A4 Canvas & Floating Zoom Pill:** Locks the live sheet to true physical A4 proportions (`794×1123px` at 96 DPI) across desktop and mobile with live multi-page pagination (`useA4Pagination`), zoom-invariant page breaks, responsive Fit-to-Width scaling (`useCanvasZoom`), and a Canva/Figma-style floating zoom control (`Ctrl +`, `Ctrl -`, `Ctrl 0`).
+- **Compact Mobile Navigation & Thumb Ergonomics:** Features a `56px` single-row mobile top bar (`44px` touch targets), slide-over left menu drawer (`MobileNavDrawer`), compact `56px` read-only `SamplePreviewModal` with dropdown switcher and independent modal zoom, and inverse-scaled focus controls at small zoom levels.
+- **Zero-Paywall Vector PDF & OOXML DOCX Export:** Prints directly through a semantic Pure Harvard print mirror (`#aksara-a4-print-sheet`) via `@media print` and generates ATS-clean `.docx` files via `POST /api/export/docx` (with per-IP rate limiting and strict Zod schema validation). Empty placeholder fields are omitted automatically on export.
+- **Read-Only Indonesian Sample Preview:** Lets users inspect three curated Indonesian Harvard CV profiles (*Software Engineer*, *Fresh Graduate Manajemen*, *Admin Operasional & Logistik*) in actual-fit A4 preview before confirming creation of a new draft.
+- **Slide-Over ATS Diagnostics & Job Description Matcher:** Evaluates section completeness, measurable impact metrics, action verbs, and keyword coverage live against a pasted target job description without cluttering the document canvas.
+- **Accessible Guardrails & Non-Intrusive Feedback:** Uses focus-trapped accessible dialogs (`useDialogA11y`), explicit confirmation dialogs (`ConfirmDialog`) for destructive document-level resets/deletions, and a floating bottom-center `ErrorToast` that pauses on hover/focus.
+- **Local-First Persistence (No Login):** Persists multiple CV drafts automatically in browser IndexedDB (with `localStorage` and memory fallbacks), legacy draft schema migration, and 1-click `.json` backup export/import.
+- **Optional Opt-In AI Co-Writer (`NEXT_PUBLIC_ENABLE_AI=true`):** Held disabled by default for `v1.0.0`; when explicitly enabled, unlocks bullet rewriting via `POST /api/ai/rewrite` supporting Gemini (`gemini-2.5-flash`), session-only BYOK keys, and deterministic Indonesian local fallback.
 
 ---
 
 ## Architecture
 
-AksaraCV follows a **Next.js App Router** architecture with strict separation between the Indonesian UI presentation layer, the deterministic ATS parser/scorer, the AI rewriting API route, and the A4 print/export engine.
+AksaraCV uses the **Next.js 16 App Router** with clear boundaries between the inline A4 editor workspace, the semantic print mirror, local-first IndexedDB persistence, the deterministic ATS scorer, and stateless API routes. See [ADR-0005](./docs/adr/0005-google-docs-inline-harvard-editor.md) for the architectural rationale behind the direct inline studio.
 
 ```mermaid
 flowchart LR
-    User["Pencari Kerja (HP / Desktop)"] --> Editor["Split-Pane CV Editor (id-ID)"]
-    Editor --> Store["Local Draft & State (IndexedDB / Zustand)"]
-    Editor --> ATS["ATS Checker & Keyword Matcher"]
-    Editor --> AI["POST /api/ai/rewrite (Bahasa Indonesia)"]
-    ATS --> Preview["Live A4 Print Sheet (Harvard / ATS)"]
-    AI --> Editor
-    Preview --> Export["Free Export Engine (PDF / DOCX)"]
+    User["Job Seeker (Mobile / Desktop)"] --> Editor["Inline Pure Harvard A4 Studio (/)"]
+    Editor --> Zoom["Actual-Fit 794px Canvas & Zoom Engine"]
+    Editor --> Store["Multi-Draft Store (Zustand + IndexedDB)"]
+    Editor --> ATS["Slide-Over ATS Drawer & JD Matcher"]
+    Editor --> Sample["Read-Only Sample Preview Modal"]
+    Editor --> PrintMirror["Semantic Print Mirror (#aksara-a4-print-sheet)"]
+    Editor --> DocxAPI["POST /api/export/docx (OOXML Builder)"]
+    Editor -. "Opt-in (NEXT_PUBLIC_ENABLE_AI=true)" .-> AiAPI["POST /api/ai/rewrite (Gemini / Fallback)"]
+    PrintMirror --> PDF["Vector A4 PDF (@media print)"]
+    DocxAPI --> DOCX["ATS-Safe .docx Download"]
 ```
 
 ### Repository Structure
 
 ```text
 aksara-cv/
+├── AGENTS.md                  # AI coding agent operational instructions
+├── CHANGELOG.md               # Keep a Changelog 1.1.0 release history
+├── CONTRIBUTING.md            # Contribution, branching & commit standards
 ├── DESIGN.md                  # Normative design tokens & editorial UI guidelines
-├── README.md                  # Project documentation & onboarding guide
-├── LICENSE                    # GNU Affero General Public License v3.0 (GNU AGPLv3)
-├── .env.local.example         # Environment variable template
-├── next.config.ts             # Next.js configuration & Indonesian SEO headers
+├── LICENSE                    # GNU Affero General Public License v3.0 (AGPLv3)
+├── README.md                  # Project overview & developer onboarding
+├── .env.local.example         # Environment variable reference template
+├── .github/workflows/ci.yml   # GitHub Actions CI verification pipeline
+├── docs/                      # Architecture Decision Records (ADRs 0001–0005), PRD, RFC & QA plans
+├── e2e/                       # Playwright desktop & mobile end-to-end test suite
+├── next.config.ts             # Next.js 16 config, CSP/security headers & LAN dev origins
 ├── package.json               # Dependencies & npm scripts
+├── playwright.config.ts       # Playwright runner configuration
+├── vitest.config.mts          # Vitest ESM unit/integration test configuration
 └── src/
-    ├── app/                   # Next.js App Router pages (/, /buat-cv, /template-ats, /cek-ats)
-    │   ├── api/               # Route handlers (/api/ai/rewrite, /api/export/docx)
-    │   └── layout.tsx         # Root layout with Instrument Serif, Plus Jakarta Sans & JetBrains Mono
-    ├── components/            # UI primitives matching DESIGN.md (44px controls, warm paper canvas)
-    │   ├── editor/            # Indonesian CV form sections & mobile Edit/Preview switcher
-    │   ├── preview/           # Real-time A4 print-ready CV templates (Harvard, Modern ATS)
-    │   └── ats/               # ATS score gauge & keyword gap diagnostics
-    ├── lib/                   # Core business logic
-    │   ├── ats-scorer.ts      # Deterministic ATS scoring & Indonesian action-verb checks
-    │   ├── cv-schema.ts       # Zod schema & TypeScript types for CV data
-    │   └── export-pdf.ts      # Watermark-free A4 PDF & DOCX export helpers
-    └── styles/                # Global Tailwind CSS v4 theme tokens synced with DESIGN.md
+    ├── app/                   # App Router entry (/ editor, icon.svg, legacy redirects, robots/sitemap)
+    │   └── api/               # Route handlers (/api/export/docx, opt-in /api/ai/rewrite)
+    ├── components/
+    │   ├── ats/               # ATS score gauge & JD keyword gap diagnostics
+    │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, drawers, modals & toast
+    │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
+    │   └── ui/                # Editorial UI primitives (Button, Input, AtsBadge, DossierCard)
+    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, docx-builder, export-pdf, rate-limit)
+    ├── store/                 # Multi-draft Zustand store & IndexedDB/localStorage/memory adapter
+    └── styles/                # Tailwind CSS v4 tokens, inline field cues & @media print rules
 ```
 
 ---
 
 ## Prerequisites
 
-Ensure the following tools are installed before setting up the project locally:
+Ensure the following tools are installed before running AksaraCV locally:
 
-- **Node.js** `>= 20.0.0` (LTS recommended)
+- **Node.js** `>= 20.0.0` (Node 22 LTS recommended, matching CI)
 - **npm** `>= 10.0.0`
 - **Git** `>= 2.40.0`
 
@@ -81,134 +94,116 @@ Ensure the following tools are installed before setting up the project locally:
 
 ## Quick Start
 
-Clone the repository, install dependencies, configure environment variables, and launch the development server in under 30 seconds:
+Install dependencies, copy the environment template, and start the development server in under 30 seconds:
 
 ```bash
-git clone https://github.com/aksara-cv/aksara-cv.git
 cd aksara-cv
 npm install
 cp .env.local.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser to access the Indonesian landing page and `/buat-cv` split-pane editor.
+Open `http://localhost:3000` in your browser to launch the Pure Harvard inline CV editor directly. Legacy paths (`/buat-cv`, `/template-ats`, `/cek-ats`) redirect automatically to `/`.
+
+> **LAN / Mobile Dev Testing:** In development mode, `next.config.ts` automatically registers `localhost`, `127.0.0.1`, and active IPv4 network interface addresses in `allowedDevOrigins` so you can test directly from a phone on the same Wi-Fi/Tailscale network (for example, `http://<your-lan-ip>:3000`).
 
 ---
 
 ## Environment
 
-Configure `.env.local` for local development. Core CV editing, ATS scoring, and PDF export work offline/client-side without requiring any external keys; AI rewriting features require an LLM provider key.
+Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Core CV editing, multi-draft persistence, ATS scoring, PDF printing, and DOCX export work without any third-party API keys.
 
 | Variable | Description | Type | Default | Required |
 | :--- | :--- | :--- | :--- | :--- |
-| `NEXT_PUBLIC_APP_URL` | Canonical base URL for OpenGraph and Indonesian SEO metadata | `string` | `http://localhost:3000` | Yes |
-| `NEXT_PUBLIC_DEFAULT_LOCALE` | Default UI and template language locale (`id` for Bahasa Indonesia) | `string` | `id` | Yes |
-| `GEMINI_API_KEY` | API key for Indonesian AI bullet-point rewriting (`/api/ai/rewrite`) | `string` | `""` | No |
-| `AI_MODEL_NAME` | Target model identifier for CV phrasing suggestions | `string` | `gemini-3.8-flash` | No |
-| `NEXT_PUBLIC_ENABLE_AI` | Toggles AI Co-Writer UI panels inside the editor | `boolean` | `true` | No |
+| `NEXT_PUBLIC_APP_URL` | Canonical base URL for OpenGraph, `robots.txt`, and `sitemap.xml` | `string` | `http://localhost:3000` | Yes |
+| `NEXT_PUBLIC_DEFAULT_LOCALE` | Default UI and CV header locale (`id` for Bahasa Indonesia) | `string` | `id` | Yes |
+| `NEXT_PUBLIC_ENABLE_AI` | Opt-in toggle for AI Co-Writer UI & `/api/ai/rewrite` (`true` to enable; held off by default in `v1.0.0`) | `boolean` | `false` | No |
+| `GEMINI_API_KEY` | Optional server-side Google Gemini API key (only used when `NEXT_PUBLIC_ENABLE_AI=true`) | `string` | `""` | No |
+| `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/rewrite` | `string` | `gemini-2.5-flash` | No |
+| `NEXT_ALLOWED_DEV_ORIGINS` | Optional comma-separated extra dev hostnames/IPs allowed for Next.js 16 HMR | `string` | `""` | No |
 
 ---
 
 ## Usage
 
-### 1. Running the Indonesian Web App Locally
-
-Start the Next.js development server and inspect the core SEO landing routes:
+### 1. Run Locally in Development or Production Mode
 
 ```bash
+# Development server (Turbopack + HMR)
 npm run dev
-# Output:
-# ▲ Next.js 15.x
-# - Local:        http://localhost:3000
-# - Routes:       / (Beranda), /buat-cv (Editor), /template-ats, /cek-ats
+
+# Production build & local preview
+npm run build
+npm run start
 ```
 
-### 2. Scoring a CV Against an Indonesian Job Description
-
-The deterministic ATS engine in `src/lib/ats-scorer.ts` evaluates section completeness, numeric achievements, and Indonesian/English keyword alignment:
+### 2. Score a CV Programmatically (`src/lib/ats-scorer.ts`)
 
 ```typescript
-import { evaluateAtsScore, type CvDocument } from "@/lib/ats-scorer";
+import { evaluateAtsScore } from "@/lib/ats-scorer";
+import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 
-const cvDraft: CvDocument = {
-  fullName: "Raka Pratama",
-  headline: "Frontend Engineer",
-  summary: "Membangun aplikasi web Next.js dengan fokus aksesibilitas dan performa.",
-  experiences: [
-    {
-      role: "Frontend Developer",
-      company: "PT Karya Digital Nusantara",
-      period: "Jan 2024 – Sekarang",
-      highlights: [
-        "Memangkas waktu muat halaman checkout sebesar 38% melalui code-splitting Next.js.",
-        "Mengembangkan sistem komponen UI yang memenuhi standar kontras WCAG 2.2 AA.",
-      ],
-    },
-  ],
-  skills: ["TypeScript", "Next.js", "Tailwind CSS", "Playwright"],
-};
+const result = evaluateAtsScore(
+  SAMPLE_CV_DRAFTS[0]!,
+  "Dibutuhkan Frontend Engineer menguasai Next.js, TypeScript, PostgreSQL, dan Docker"
+);
 
-const result = evaluateAtsScore(cvDraft, "Dibutuhkan Frontend Engineer menguasai Next.js, TypeScript, dan Tailwind CSS");
-console.log(result);
-// Expected output:
-// { score: 94, matchedKeywords: ["Next.js", "TypeScript", "Tailwind CSS"], warnings: [] }
+console.log(result.score, result.matchedKeywords, result.missingKeywords);
+// Example output: 93 ["Next.js", "TypeScript", "PostgreSQL"] ["Docker"]
 ```
 
-### 3. Calling the AI Co-Writer Endpoint (`POST /api/ai/rewrite`)
-
-Send a raw Indonesian work bullet to obtain concise, impact-oriented ATS phrasing:
+### 3. Generate an ATS-Safe Harvard `.docx` via API (`POST /api/export/docx`)
 
 ```bash
-curl -X POST http://localhost:3000/api/ai/rewrite \
+curl -X POST http://localhost:3000/api/export/docx \
   -H "Content-Type: application/json" \
-  -d '{
-    "role": "Admin Operasional",
-    "rawText": "Mengurus data gudang harian dan rekap invoice pakai excel"
-  }'
+  -d @cv-backup.json \
+  --output aksara-cv-harvard.docx
 ```
 
-Expected JSON response:
-
-```json
-{
-  "suggestions": [
-    "Mengelola rekonsiliasi stok gudang harian dan 120+ invoice per minggu menggunakan Microsoft Excel dengan tingkat akurasi 99%.",
-    "Menyusun laporan inventaris mingguan yang mempercepat proses audit operasional sebesar 25%."
-  ]
-}
-```
+Returns `HTTP 200` with `Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document`, `HTTP 400` with localized Indonesian validation errors on malformed data, `HTTP 413` above 512 KB, or `HTTP 429` if rate-limited (`30 req/min` per IP).
 
 ---
 
-## Testing
+## Testing & Verification
 
-Run targeted tests first during feature development, followed by lint, typecheck, and full production build verification before opening a pull request:
+Run targeted single tests first during development, then run full static checks, unit tests, production build, and Playwright E2E verification before releasing:
 
 ```bash
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the full test suite
+# Run the complete Vitest suite (17 files, 72 tests)
 npm test
 
-# Lint and TypeScript static checks
+# Formatting, linting, and strict TypeScript checks
+npm run format:check
 npm run lint
-npx tsc --noEmit
+npm run typecheck
 
-# Verify production Next.js build
+# Install Playwright Chromium once (first setup) and run E2E suite (desktop + mobile)
+npx playwright install chromium
+npm run test:e2e
+
+# Verify full Next.js production bundle
 npm run build
 ```
 
 ---
 
+## Documentation Index
+
+- **[DESIGN.md](./DESIGN.md):** Color tokens, typography scale, fixed A4 sheet geometry, and editorial UI rules.
+- **[CHANGELOG.md](./CHANGELOG.md):** Semantic Versioning release history following Keep a Changelog 1.1.0.
+- **[CONTRIBUTING.md](./CONTRIBUTING.md):** GitHub Flow branching, Conventional Commits, and PR verification rules.
+- **[AGENTS.md](./AGENTS.md):** Concise operational constitution for AI coding agents working in this repository.
+- **[docs/adr/](./docs/adr/):** Architecture Decision Records (`0001`–`0005`), including [ADR-0005](./docs/adr/0005-google-docs-inline-harvard-editor.md) covering the Google Docs-style Pure Harvard studio pivot.
+
+---
+
 ## Contributing
 
-Contributions are welcome! Please align all UI updates with [DESIGN.md](./DESIGN.md) and follow standard GitHub Flow:
-
-1. Create a short-lived feature branch from `main` (e.g., `feat/harvard-template` or `fix/pdf-page-break`).
-2. Keep UI copy in natural, clear **Bahasa Indonesia** and avoid generic SaaS buzzwords.
-3. Verify all tests, `npm run lint`, and `npx tsc --noEmit` pass before submitting a Pull Request.
-4. See [CONTRIBUTING.md](./CONTRIBUTING.md) (when added) for commit message conventions (`Conventional Commits`).
+Contributions are welcome! Please review [CONTRIBUTING.md](./CONTRIBUTING.md) and [DESIGN.md](./DESIGN.md) before opening a branch, keep user-facing copy in natural **Bahasa Indonesia**, write code and Conventional Commit messages in **English**, and verify all lint, typecheck, unit, and E2E gates pass.
 
 ---
 

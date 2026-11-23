@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { Instrument_Serif, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { JetBrains_Mono, Plus_Jakarta_Sans, Source_Serif_4 } from "next/font/google";
 import "@/styles/globals.css";
 
-const instrumentSerif = Instrument_Serif({
+const sourceSerif4 = Source_Serif_4({
   subsets: ["latin"],
-  weight: "400",
-  variable: "--font-instrument-serif",
+  weight: ["400", "500", "600", "700"],
+  style: ["normal", "italic"],
+  variable: "--font-source-serif-4",
   display: "swap",
 });
 
@@ -28,19 +29,19 @@ const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
   title: {
-    default: "AksaraCV — Pembuat CV ATS Bahasa Indonesia Gratis Tanpa Paywall",
+    default: "AksaraCV — Editor CV Harvard ATS Gratis Tanpa Paywall",
     template: "%s | AksaraCV",
   },
   description:
-    "Buat CV ATS standar Harvard dan Modern ATS dalam Bahasa Indonesia secara gratis. Pratinjau A4 real-time, skor ATS deterministik, bantuan AI, dan unduh PDF/DOCX tanpa watermark.",
+    "Tulis CV Harvard ATS langsung di atas lembaran A4 seperti Google Docs. Dilengkapi blok isian siap ketik, skor ATS deterministik, bantuan AI Bahasa Indonesia, serta ekspor PDF & DOCX gratis tanpa watermark.",
   openGraph: {
     type: "website",
     locale: "id_ID",
     url: appUrl,
     siteName: "AksaraCV",
-    title: "AksaraCV — Pembuat CV ATS Bahasa Indonesia Gratis Tanpa Paywall",
+    title: "AksaraCV — Editor CV Harvard ATS Gratis Tanpa Paywall",
     description:
-      "Platform pembuat CV ATS berbahasa Indonesia dengan ekspor PDF dan DOCX gratis tanpa watermark.",
+      "Editor CV Harvard ATS bergaya Google Docs berbahasa Indonesia dengan ekspor PDF dan DOCX gratis tanpa watermark.",
   },
 };
 
@@ -52,9 +53,9 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`${instrumentSerif.variable} ${plusJakartaSans.variable} ${jetBrainsMono.variable}`}
+      className={`${sourceSerif4.variable} ${plusJakartaSans.variable} ${jetBrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-neutral font-sans text-on-surface antialiased">
+      <body className="min-h-screen bg-surface-subtle font-sans text-on-surface antialiased print:bg-white">
         {children}
       </body>
     </html>

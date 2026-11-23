@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  /* Color Tokens (DESIGN.md 60-30-10 Editorial Print Palette) */
+  /* Color Tokens (Editorial Studio Chrome + Pure Harvard Sheet) */
   --color-primary: #111827;
   --color-on-primary: #ffffff;
   --color-secondary: #4b5563;
@@ -19,7 +19,8 @@
   --color-on-error: #ffffff;
 
   /* Typography Families */
-  --font-serif: var(--font-instrument-serif), Georgia, serif;
+  --font-serif: var(--font-source-serif-4), Georgia, "Times New Roman", serif;
+  --font-harvard: var(--font-source-serif-4), Georgia, "Times New Roman", serif;
   --font-sans: var(--font-plus-jakarta), system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 
@@ -31,13 +32,13 @@
   --radius-full: 9999px;
 
   /* Elevation */
-  --shadow-a4: 0 4px 20px rgba(17, 24, 39, 0.06);
+  --shadow-a4: 0 6px 28px rgba(17, 24, 39, 0.08), 0 1px 4px rgba(17, 24, 39, 0.05);
 }
 
 @layer base {
   html,
   body {
-    background-color: var(--color-neutral);
+    background-color: var(--color-surface-subtle);
     color: var(--color-on-surface);
   }
 }
@@ -46,17 +47,41 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Strict A4 Vector Print Rules (ADR-0002) */
+/* Inline Google Docs-style field cue on the A4 Harvard sheet */
+.harvard-inline-field {
+  background: transparent;
+  border-radius: 3px;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.harvard-inline-field:hover {
+  background-color: rgba(17, 24, 39, 0.035);
+}
+
+.harvard-inline-field:focus {
+  background-color: rgba(13, 110, 79, 0.05);
+  box-shadow: 0 0 0 1.5px rgba(13, 110, 79, 0.45);
+  outline: none;
+}
+
+.harvard-inline-field::placeholder {
+  color: #6b7280;
+  font-style: italic;
+}
+
+/* Strict A4 Pure Harvard Vector Print Rules */
 @page {
   size: A4 portrait;
-  margin: 14mm 16mm;
+  margin: 14mm 15mm;
 }
 
 @media print {
   html,
   body {
     background-color: #ffffff !important;
-    color: #111827 !important;
+    color: #000000 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -65,15 +90,22 @@
     display: none !important;
   }
 
-  #aksara-a4-sheet {
+  #aksara-a4-print-sheet {
+    display: block !important;
     width: 100% !important;
     max-width: none !important;
-    min-height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;
-    border-radius: 0px !important;
     box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  #aksara-a4-print-sheet h2,
+  #aksara-a4-sheet h2 {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   .cv-entry {

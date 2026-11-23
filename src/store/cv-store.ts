@@ -1,7 +1,12 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { SAMPLE_CV_DRAFTS, createEmptyCvDraft, getSampleCvById } from "@/lib/cv-fixtures";
-import { cvDocumentSchema, type CvDocument, type TemplateId } from "@/lib/cv-schema";
+import { createEmptyCvDraft, getSampleCvById } from "@/lib/cv-fixtures";
+import {
+  cvDocumentSchema,
+  normalizeLegacyCvInput,
+  type CvDocument,
+  type CvSectionKey,
+} from "@/lib/cv-schema";
 import { aksaraStateStorage, type AksaraStateStorage, type StorageMode } from "./indexeddb-storage";
 
 export interface CvStoreState {
@@ -11,11 +16,13 @@ export interface CvStoreState {
   hasHydrated: boolean;
   storageMode: StorageMode;
   getActiveDraft: () => CvDocument;
-  createDraft: (templateId?: TemplateId, sampleId?: string) => string;
+  createDraft: (sampleId?: string) => string;
   selectDraft: (id: string) => void;
   duplicateDraft: (id: string) => string | null;
   deleteDraft: (id: string) => void;
   updateActiveDraft: (updater: Partial<CvDocument> | ((draft: CvDocument) => CvDocument)) => void;
+  toggleSectionVisibility: (section: CvSectionKey) => void;
+  resetActiveDraftToBlank: () => void;
   setJobDescription: (jd: string) => void;
   exportActiveDraftJson: () => string;
   importDraftFromJson: (
@@ -31,23 +38,24 @@ function generateDraftId(): string {
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function cloneStarterDraft(): CvDocument {
-  const starter = SAMPLE_CV_DRAFTS[0];
-  if (!starter) {
-    return createEmptyCvDraft({ id: generateDraftId() });
+function migrateStoredDrafts(rawDrafts: unknown): CvDocument[] {
+  if (!Array.isArray(rawDrafts)) return [];
+  const valid: CvDocument[] = [];
+  for (const raw of rawDrafts) {
+    const normalized = normalizeLegacyCvInput(raw);
+    const parsed = cvDocumentSchema.safeParse(normalized);
+    if (parsed.success) {
+      valid.push(parsed.data);
+    }
   }
-  return {
-    ...structuredClone(starter),
-    id: generateDraftId(),
-    updatedAt: new Date().toISOString(),
-  };
+  return valid;
 }
 
 /**
- * Factory for creating an isolated multi-draft CV Zustand store (useful for testing and default singleton).
+ * Factory for creating an isolated multi-draft Pure Harvard CV Zustand store.
  */
 export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) {
-  const initialDraft = cloneStarterDraft();
+  const initialDraft = createEmptyCvDraft({ id: "draft-initial-harvard" });
 
   return create<CvStoreState>()(
     persist(
@@ -60,10 +68,14 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
 
         getActiveDraft: () => {
           const { drafts, activeDraftId } = get();
-          return drafts.find((d) => d.id === activeDraftId) ?? drafts[0] ?? cloneStarterDraft();
+          return (
+            drafts.find((d) => d.id === activeDraftId) ??
+            drafts[0] ??
+            createEmptyCvDraft({ id: generateDraftId() })
+          );
         },
 
-        createDraft: (templateId = "harvard", sampleId) => {
+        createDraft: (sampleId) => {
           const newId = generateDraftId();
           const now = new Date().toISOString();
           const sample = sampleId ? getSampleCvById(sampleId) : undefined;
@@ -71,12 +83,11 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
             ? {
                 ...structuredClone(sample),
                 id: newId,
-                templateId,
+                templateId: "harvard",
                 updatedAt: now,
               }
             : createEmptyCvDraft({
                 id: newId,
-                templateId,
                 updatedAt: now,
               });
 
@@ -104,6 +115,7 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
           const copy: CvDocument = {
             ...structuredClone(source),
             id: newId,
+            templateId: "harvard",
             draftTitle: `${source.draftTitle} (Salinan)`.slice(0, 100),
             updatedAt: new Date().toISOString(),
           };
@@ -144,6 +156,7 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
               return {
                 ...updated,
                 id: draft.id,
+                templateId: "harvard" as const,
                 updatedAt: now,
               };
             });
@@ -152,6 +165,29 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
               storageMode: storage.getStorageMode(),
             };
           });
+        },
+
+        toggleSectionVisibility: (section) => {
+          get().updateActiveDraft((draft) => {
+            const current = draft.hiddenSections ?? [];
+            const exists = current.includes(section);
+            return {
+              ...draft,
+              hiddenSections: exists
+                ? current.filter((item) => item !== section)
+                : [...current, section],
+            };
+          });
+        },
+
+        resetActiveDraftToBlank: () => {
+          get().updateActiveDraft((draft) =>
+            createEmptyCvDraft({
+              id: draft.id,
+              draftTitle: draft.draftTitle,
+              cvLocale: draft.cvLocale,
+            })
+          );
         },
 
         setJobDescription: (jd) => {
@@ -174,7 +210,8 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
             };
           }
 
-          const validation = cvDocumentSchema.safeParse(parsedJson);
+          const normalized = normalizeLegacyCvInput(parsedJson);
+          const validation = cvDocumentSchema.safeParse(normalized);
           if (!validation.success) {
             const firstIssue = validation.error.issues[0]?.message ?? "Struktur CV tidak sesuai.";
             return {
@@ -187,6 +224,7 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
           const importedDraft: CvDocument = {
             ...validation.data,
             id: newId,
+            templateId: "harvard",
             updatedAt: new Date().toISOString(),
           };
 
@@ -207,12 +245,34 @@ export function createCvStore(storage: AksaraStateStorage = aksaraStateStorage) 
       }),
       {
         name: "aksara-cv-store-v1",
+        version: 2,
         storage: createJSONStorage(() => storage),
         partialize: (state) => ({
           drafts: state.drafts,
           activeDraftId: state.activeDraftId,
           jobDescription: state.jobDescription,
         }),
+        migrate: (persistedState) => {
+          if (!persistedState || typeof persistedState !== "object") {
+            return persistedState as CvStoreState;
+          }
+          const raw = persistedState as Partial<CvStoreState>;
+          const migratedDrafts = migrateStoredDrafts(raw.drafts);
+          if (migratedDrafts.length === 0) {
+            const starter = createEmptyCvDraft({ id: generateDraftId() });
+            return {
+              ...raw,
+              drafts: [starter],
+              activeDraftId: starter.id,
+            } as CvStoreState;
+          }
+          const activeExists = migratedDrafts.some((d) => d.id === raw.activeDraftId);
+          return {
+            ...raw,
+            drafts: migratedDrafts,
+            activeDraftId: activeExists ? raw.activeDraftId! : migratedDrafts[0]!.id,
+          } as CvStoreState;
+        },
         onRehydrateStorage: () => (state) => {
           state?.setHasHydrated(true);
         },

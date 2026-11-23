@@ -1,14 +1,16 @@
 export { AiRewriteDrawer, type AiRewriteDrawerProps } from "./ai-rewrite-drawer";
+export { AtsDrawer, type AtsDrawerProps } from "./ats-drawer";
 export { CvEditorWorkspace, type CvEditorWorkspaceProps } from "./cv-editor-workspace";
-export { DraftToolbar, type DraftToolbarProps } from "./draft-toolbar";
+export { DocsHeaderBar, type DocsHeaderBarProps } from "./docs-header-bar";
+export { ErrorToast, type ErrorToastItem, type ErrorToastProps } from "./error-toast";
+export { HarvardInlineSheet, type HarvardInlineSheetProps } from "./harvard-inline-sheet";
 export {
-  EducationSkillsSection,
-  type EducationSkillsSectionProps,
-} from "./education-skills-section";
-export {
-  ExperienceSection,
-  type AiRewriteTarget,
-  type ExperienceSectionProps,
-} from "./experience-section";
-export { PersonalSection, type PersonalSectionProps } from "./personal-section";
-export { PhotoUploadField, type PhotoUploadFieldProps } from "./photo-upload-field";
+  InlineText,
+  InlineTextarea,
+  type InlineTextProps,
+  type InlineTextareaProps,
+} from "./inline-fields";
+export { MobileNavDrawer, type MobileNavDrawerProps } from "./mobile-nav-drawer";
+export { SamplePreviewModal, type SamplePreviewModalProps } from "./sample-preview-modal";
+export { ZoomControls, type ZoomControlsProps } from "./zoom-controls";
+export type { AiRewriteSection, AiRewriteTarget } from "./types";

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { AlertBanner, AtsBadge, Button, DossierCard, Input } from "@/components/ui";
-import type { AiRewriteTarget } from "./experience-section";
+import type { AiRewriteTarget } from "./types";
+import { useDialogA11y } from "./use-dialog-a11y";
 
 const BYOK_SESSION_KEY = "aksara-cv-byok-key";
 
@@ -22,7 +23,8 @@ export interface AiRewriteDrawerProps {
 }
 
 /**
- * Interactive AI Co-Writer panel with optional session-only BYOK key and local fallback support.
+ * Interactive AI Co-Writer modal with optional session-only BYOK key and local fallback support.
+ * Typing into the BYOK input only persists locally and never triggers a network fetch per keystroke.
  */
 export function AiRewriteDrawer({
   target,
@@ -30,10 +32,12 @@ export function AiRewriteDrawer({
   onApplySuggestion,
   onClose,
 }: AiRewriteDrawerProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
   const [byokKey, setByokKey] = useState<string>(() => {
     if (typeof window === "undefined") return "";
     return window.sessionStorage.getItem(BYOK_SESSION_KEY) ?? "";
   });
+  const byokKeyRef = useRef(byokKey);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [resultState, setResultState] = useState<RewriteResultState>({
     requestKey: "",
@@ -43,11 +47,12 @@ export function AiRewriteDrawer({
   });
 
   const activeKey = target
-    ? `${target.experienceId}:${target.bulletIndex}:${target.rawText}:${refreshNonce}`
+    ? `${target.section}:${target.itemId}:${target.bulletIndex}:${target.rawText}:${refreshNonce}`
     : "";
 
   const handleByokChange = (value: string) => {
     setByokKey(value);
+    byokKeyRef.current = value;
     if (typeof window !== "undefined") {
       if (value.trim()) {
         window.sessionStorage.setItem(BYOK_SESSION_KEY, value.trim());
@@ -57,6 +62,12 @@ export function AiRewriteDrawer({
     }
   };
 
+  useDialogA11y({
+    open: Boolean(target),
+    containerRef: panelRef,
+    onClose,
+  });
+
   useEffect(() => {
     if (!target) return;
 
@@ -64,8 +75,9 @@ export function AiRewriteDrawer({
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (byokKey.trim()) {
-      headers["x-gemini-api-key"] = byokKey.trim();
+    const activeByok = byokKeyRef.current.trim();
+    if (activeByok) {
+      headers["x-gemini-api-key"] = activeByok;
     }
 
     fetch("/api/ai/rewrite", {
@@ -116,7 +128,7 @@ export function AiRewriteDrawer({
     return () => {
       cancelled = true;
     };
-  }, [target, activeKey, byokKey, targetKeywords]);
+  }, [target, activeKey, targetKeywords]);
 
   if (!target) return null;
 
@@ -128,10 +140,18 @@ export function AiRewriteDrawer({
   return (
     <div
       role="dialog"
+      aria-modal="true"
       aria-label="Asisten Penulisan AI Bahasa Indonesia"
       className="no-print fixed inset-0 z-50 flex items-end justify-center bg-primary/40 p-4 sm:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-xl rounded-lg bg-neutral shadow-lg">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="w-full max-w-xl rounded-lg bg-neutral shadow-xl focus:outline-none"
+      >
         <DossierCard
           title="Asisten AI Bahasa Indonesia"
           description={`Menyempurnakan poin untuk peran: ${target.role}`}
@@ -185,7 +205,7 @@ export function AiRewriteDrawer({
               <summary className="cursor-pointer text-[13px] font-semibold text-primary">
                 Pengaturan Kunci API Gemini Pribadi (Opsional / BYOK)
               </summary>
-              <div className="mt-3">
+              <div className="mt-3 space-y-2.5">
                 <Input
                   label="Kunci API Gemini (disimpan hanya di sessionStorage browser)"
                   type="password"
@@ -194,6 +214,14 @@ export function AiRewriteDrawer({
                   placeholder="AIza..."
                   helperText="Kosongkan untuk menggunakan konfigurasi server atau fallback lokal."
                 />
+                <Button
+                  variant="secondary"
+                  onClick={() => setRefreshNonce((n) => n + 1)}
+                  className="min-h-[38px]"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Terapkan Kunci &amp; Buat Ulang Saran
+                </Button>
               </div>
             </details>
           </div>

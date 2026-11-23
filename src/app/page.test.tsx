@@ -2,28 +2,22 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import HomePage from "./page";
 
-describe("HomePage", () => {
-  it("renders Indonesian hero copy, zero-paywall promises, and primary navigation links", () => {
-    render(<HomePage />);
+describe("HomePage (/)", () => {
+  it("opens directly into the clean Google Docs-style Harvard inline CV editor", async () => {
+    const page = await HomePage({ searchParams: Promise.resolve({}) });
+    const { container } = render(page);
 
-    expect(
-      screen.getByRole("heading", {
-        level: 1,
-        name: /Tulis CV berstandar Harvard/i,
-      })
-    ).toBeInTheDocument();
+    expect(container.querySelector("#aksara-a4-editor-sheet")).not.toBeNull();
+    expect(screen.getByLabelText("Nama Lengkap")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Unduh PDF/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Unduh DOCX/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Skor ATS/i })).toBeInTheDocument();
+    expect(screen.getByTestId("a4-page-count-badge")).toHaveTextContent("1 Hal. A4");
 
-    const ctaLink = screen.getByRole("link", { name: /Mulai Buat CV Sekarang/i });
-    expect(ctaLink).toHaveAttribute("href", "/buat-cv");
-
-    expect(screen.getByRole("link", { name: /Uji CV Anda dengan Job Desc/i })).toHaveAttribute(
-      "href",
-      "/cek-ats"
-    );
-    expect(screen.getByRole("link", { name: /Lihat Semua Template ATS/i })).toHaveAttribute(
-      "href",
-      "/template-ats"
-    );
-    expect(screen.getByText(/Tanpa Paywall Saat Unduh/i)).toBeInTheDocument();
+    // Removed chrome copy & standalone /cek-ats link must stay absent
+    expect(screen.queryByText(/PURE HARVARD/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tersimpan otomatis di browser/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Klik teks mana saja/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Cek ATS File/i })).not.toBeInTheDocument();
   });
 });

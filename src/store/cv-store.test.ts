@@ -44,7 +44,7 @@ describe("indexeddb-storage fallback", () => {
   });
 });
 
-describe("useCvStore multi-draft management", () => {
+describe("useCvStore Pure Harvard multi-draft management", () => {
   let store: ReturnType<typeof createCvStore>;
 
   beforeEach(() => {
@@ -57,28 +57,37 @@ describe("useCvStore multi-draft management", () => {
     );
   });
 
-  it("starts with one active valid CV draft", () => {
+  it("starts with one ready-to-fill guided Pure Harvard CV draft", () => {
     const state = store.getState();
     expect(state.drafts.length).toBe(1);
-    expect(state.getActiveDraft().id).toBe(state.activeDraftId);
+    const active = state.getActiveDraft();
+    expect(active.id).toBe(state.activeDraftId);
+    expect(active.templateId).toBe("harvard");
+    expect(active.fullName).toBe("");
+    expect(active.experiences.length).toBe(1);
+    expect(active.projects.length).toBe(1);
   });
 
-  it("creates blank and sample-based drafts, switches, duplicates, and deletes safely", () => {
-    const blankId = store.getState().createDraft("modern-ats");
+  it("creates blank and sample drafts, toggles sections, duplicates, and deletes safely", () => {
+    const blankId = store.getState().createDraft();
     expect(store.getState().drafts.length).toBe(2);
     expect(store.getState().activeDraftId).toBe(blankId);
-    expect(store.getState().getActiveDraft().templateId).toBe("modern-ats");
+    expect(store.getState().getActiveDraft().templateId).toBe("harvard");
 
-    const sampleId = store.getState().createDraft("harvard", SAMPLE_CV_DRAFTS[1]!.id);
+    const sampleId = store.getState().createDraft(SAMPLE_CV_DRAFTS[1]!.id);
     expect(store.getState().drafts.length).toBe(3);
     expect(store.getState().getActiveDraft().fullName).toBe(SAMPLE_CV_DRAFTS[1]!.fullName);
+
+    store.getState().toggleSectionVisibility("projects");
+    expect(store.getState().getActiveDraft().hiddenSections).toContain("projects");
+    store.getState().toggleSectionVisibility("projects");
+    expect(store.getState().getActiveDraft().hiddenSections).not.toContain("projects");
 
     const dupId = store.getState().duplicateDraft(sampleId);
     expect(dupId).not.toBeNull();
     expect(store.getState().drafts.length).toBe(4);
     expect(store.getState().getActiveDraft().draftTitle).toContain("(Salinan)");
 
-    // Delete all drafts down to zero and verify it preserves one fresh fallback draft
     for (const draft of [...store.getState().drafts]) {
       store.getState().deleteDraft(draft.id);
     }
@@ -97,16 +106,20 @@ describe("useCvStore multi-draft management", () => {
     expect(typeof before).toBe("string");
   });
 
-  it("exports active draft to JSON and safely imports valid JSON with a new draft ID", () => {
+  it("exports active draft to JSON and imports legacy modern-ats JSON cleanly as Pure Harvard", () => {
     store.getState().updateActiveDraft({ fullName: "Dewi Lestari" });
     const originalId = store.getState().activeDraftId;
-    const json = store.getState().exportActiveDraftJson();
+    const raw = JSON.parse(store.getState().exportActiveDraftJson()) as Record<string, unknown>;
+    raw.templateId = "modern-ats";
+    raw.photoDataUrl = "data:image/png;base64,iVBORw0KGgo=";
 
-    const imported = store.getState().importDraftFromJson(json);
+    const imported = store.getState().importDraftFromJson(JSON.stringify(raw));
     expect(imported.ok).toBe(true);
     if (imported.ok) {
       expect(imported.draftId).not.toBe(originalId);
-      expect(store.getState().getActiveDraft().fullName).toBe("Dewi Lestari");
+      const active = store.getState().getActiveDraft();
+      expect(active.fullName).toBe("Dewi Lestari");
+      expect(active.templateId).toBe("harvard");
     }
   });
 

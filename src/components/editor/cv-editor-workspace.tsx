@@ -1,37 +1,41 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AtsTelemetryPanel } from "@/components/ats";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CvPreview } from "@/components/preview";
-import { Button } from "@/components/ui";
-import { extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
+import { evaluateAtsScore, extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
 import { getSampleCvById } from "@/lib/cv-fixtures";
-import type { TemplateId } from "@/lib/cv-schema";
 import { useCvStore } from "@/store/cv-store";
 import { AiRewriteDrawer } from "./ai-rewrite-drawer";
-import { DraftToolbar } from "./draft-toolbar";
-import { EducationSkillsSection } from "./education-skills-section";
-import { ExperienceSection, type AiRewriteTarget } from "./experience-section";
-import { PersonalSection } from "./personal-section";
+import { AtsDrawer } from "./ats-drawer";
+import { DocsHeaderBar } from "./docs-header-bar";
+import { ErrorToast, type ErrorToastItem } from "./error-toast";
+import { HarvardInlineSheet } from "./harvard-inline-sheet";
+import { SamplePreviewModal } from "./sample-preview-modal";
+import type { AiRewriteTarget } from "./types";
+import { A4_PAGE_WIDTH_PX, getStackedA4Height } from "./use-a4-pagination";
+import { useCanvasZoom } from "./use-canvas-zoom";
+import { ZoomControls } from "./zoom-controls";
 
 export interface CvEditorWorkspaceProps {
-  initialTemplate?: TemplateId;
   initialSampleId?: string;
 }
 
 /**
- * Split-pane CV builder (>=1024px) with mobile Edit/Preview PDF switcher (<1024px).
+ * Full-focus Google Docs-style Pure Harvard CV studio with a fixed 794px actual-fit multi-page
+ * A4 canvas, Canva/Figma-style floating zoom controls, slide-over ATS diagnostics drawer,
+ * vector print mirror, and floating bottom-center error-only toast notifications.
  */
-export function CvEditorWorkspace({ initialTemplate, initialSampleId }: CvEditorWorkspaceProps) {
+export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const drafts = useCvStore((s) => s.drafts);
   const activeDraftId = useCvStore((s) => s.activeDraftId);
   const jobDescription = useCvStore((s) => s.jobDescription);
-  const storageMode = useCvStore((s) => s.storageMode);
   const createDraft = useCvStore((s) => s.createDraft);
   const selectDraft = useCvStore((s) => s.selectDraft);
   const duplicateDraft = useCvStore((s) => s.duplicateDraft);
   const deleteDraft = useCvStore((s) => s.deleteDraft);
   const updateActiveDraft = useCvStore((s) => s.updateActiveDraft);
+  const toggleSectionVisibility = useCvStore((s) => s.toggleSectionVisibility);
+  const resetActiveDraftToBlank = useCvStore((s) => s.resetActiveDraftToBlank);
   const setJobDescription = useCvStore((s) => s.setJobDescription);
   const exportActiveDraftJson = useCvStore((s) => s.exportActiveDraftJson);
   const importDraftFromJson = useCvStore((s) => s.importDraftFromJson);
@@ -41,25 +45,57 @@ export function CvEditorWorkspace({ initialTemplate, initialSampleId }: CvEditor
     [drafts, activeDraftId]
   );
 
-  const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
-  const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
   const appliedQueryRef = useRef(false);
+  const stageRef = useRef<HTMLElement>(null);
+  const fullNameInputRef = useRef<HTMLInputElement>(null);
+  const toastCounterRef = useRef(0);
+  const [pageCount, setPageCount] = useState(1);
+  const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
+  const [atsDrawerOpen, setAtsDrawerOpen] = useState(false);
+  const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
+  const [errorToast, setErrorToast] = useState<ErrorToastItem | null>(null);
 
-  const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI !== "false";
+  const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI === "true";
+
+  const hasActiveModal = Boolean(previewSampleId || atsDrawerOpen || aiTarget);
+
+  const zoom = useCanvasZoom(stageRef, {
+    paddingPx: 32,
+    enableShortcuts: !hasActiveModal,
+  });
+
+  const unscaledHeight = getStackedA4Height(pageCount);
+  const scaledWidth = Math.round(A4_PAGE_WIDTH_PX * zoom.effectiveZoom);
+  const scaledHeight = Math.round(unscaledHeight * zoom.effectiveZoom);
+
+  const showErrorToast = useCallback((message: string) => {
+    toastCounterRef.current += 1;
+    setErrorToast({ id: toastCounterRef.current, message });
+  }, []);
+
+  const dismissErrorToast = useCallback(() => {
+    setErrorToast(null);
+  }, []);
+
+  const focusFullNameField = useCallback(() => {
+    const input = fullNameInputRef.current;
+    if (!input) return;
+    input.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    input.focus();
+  }, []);
 
   useEffect(() => {
-    if (appliedQueryRef.current) return;
-    if (!initialTemplate && !initialSampleId) return;
+    if (appliedQueryRef.current || !initialSampleId) return;
     appliedQueryRef.current = true;
+    if (getSampleCvById(initialSampleId)) {
+      createDraft(initialSampleId);
+    }
+  }, [initialSampleId, createDraft]);
 
-    if (initialSampleId && getSampleCvById(initialSampleId)) {
-      createDraft(initialTemplate ?? "harvard", initialSampleId);
-      return;
-    }
-    if (initialTemplate) {
-      updateActiveDraft({ templateId: initialTemplate });
-    }
-  }, [initialTemplate, initialSampleId, createDraft, updateActiveDraft]);
+  const atsEvaluation = useMemo(
+    () => evaluateAtsScore(activeDraft, jobDescription),
+    [activeDraft, jobDescription]
+  );
 
   const targetKeywords = useMemo(
     () => extractKeywordsFromJobDescription(jobDescription),
@@ -67,92 +103,142 @@ export function CvEditorWorkspace({ initialTemplate, initialSampleId }: CvEditor
   );
 
   const handleApplyAiSuggestion = (target: AiRewriteTarget, suggestion: string) => {
-    updateActiveDraft((draft) => ({
-      ...draft,
-      experiences: draft.experiences.map((exp) => {
-        if (exp.id !== target.experienceId) return exp;
+    updateActiveDraft((draft) => {
+      if (target.section === "experiences") {
         return {
-          ...exp,
-          highlights: exp.highlights.map((item, idx) =>
-            idx === target.bulletIndex ? suggestion : item
+          ...draft,
+          experiences: draft.experiences.map((exp) =>
+            exp.id !== target.itemId
+              ? exp
+              : {
+                  ...exp,
+                  highlights: exp.highlights.map((item, idx) =>
+                    idx === target.bulletIndex ? suggestion : item
+                  ),
+                }
           ),
         };
-      }),
-    }));
+      }
+      if (target.section === "projects") {
+        return {
+          ...draft,
+          projects: (draft.projects ?? []).map((proj) =>
+            proj.id !== target.itemId
+              ? proj
+              : {
+                  ...proj,
+                  highlights: proj.highlights.map((item, idx) =>
+                    idx === target.bulletIndex ? suggestion : item
+                  ),
+                }
+          ),
+        };
+      }
+      return {
+        ...draft,
+        organizations: draft.organizations.map((org) =>
+          org.id !== target.itemId
+            ? org
+            : {
+                ...org,
+                highlights: org.highlights.map((item, idx) =>
+                  idx === target.bulletIndex ? suggestion : item
+                ),
+              }
+        ),
+      };
+    });
     setAiTarget(null);
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-10">
-      <DraftToolbar
+    <div className="flex min-h-screen flex-col bg-surface-subtle print:min-h-0 print:bg-white">
+      <DocsHeaderBar
         drafts={drafts}
         activeDraft={activeDraft}
-        storageMode={storageMode}
+        atsScore={atsEvaluation.score}
+        pageCount={pageCount}
         onSelectDraft={selectDraft}
-        onCreateDraft={createDraft}
+        onCreateDraft={() => createDraft()}
+        onPreviewSample={setPreviewSampleId}
         onDuplicateDraft={duplicateDraft}
         onDeleteDraft={deleteDraft}
+        onResetBlank={resetActiveDraftToBlank}
         onUpdateActive={(patch) => updateActiveDraft(patch)}
+        onToggleSection={toggleSectionVisibility}
+        onOpenAtsDrawer={() => setAtsDrawerOpen(true)}
         onExportJson={exportActiveDraftJson}
         onImportJson={importDraftFromJson}
+        onError={showErrorToast}
+        onFocusFullName={focusFullNameField}
       />
 
-      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
-        <div
-          className={`no-print space-y-6 lg:col-span-5 ${
-            mobileView === "edit" ? "block" : "hidden lg:block"
-          }`}
-        >
-          <AtsTelemetryPanel
-            cvInput={activeDraft}
-            jobDescription={jobDescription}
-            onJobDescriptionChange={setJobDescription}
-          />
-          <PersonalSection doc={activeDraft} onUpdate={(patch) => updateActiveDraft(patch)} />
-          <ExperienceSection
-            experiences={activeDraft.experiences}
-            aiEnabled={aiEnabled}
-            onChange={(experiences) => updateActiveDraft({ experiences })}
-            onRequestAiRewrite={setAiTarget}
-          />
-          <EducationSkillsSection
-            doc={activeDraft}
-            onUpdate={(patch) => updateActiveDraft(patch)}
-          />
-        </div>
-
-        <div
-          className={`rounded-md border border-outline bg-surface-subtle p-3 sm:p-6 lg:sticky lg:top-6 lg:col-span-7 print:border-none print:bg-surface print:p-0 ${
-            mobileView === "preview" ? "block" : "hidden lg:block"
-          }`}
-        >
-          <CvPreview doc={activeDraft} />
-        </div>
-      </div>
-
-      {/* Persistent Mobile Edit / Preview PDF Switcher (<1024px) */}
-      <div
-        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-outline bg-surface p-3 lg:hidden"
-        role="region"
-        aria-label="Pengalih tampilan mobile"
+      <main
+        ref={stageRef}
+        className="w-full flex-1 overflow-x-auto px-4 pt-5 pb-20 sm:px-6 sm:pt-7 sm:pb-24 print:overflow-visible print:p-0"
       >
-        <div className="mx-auto grid max-w-md grid-cols-2 gap-3">
-          <Button
-            variant={mobileView === "edit" ? "primary" : "secondary"}
-            aria-pressed={mobileView === "edit"}
-            onClick={() => setMobileView("edit")}
+        {/* Screen: Scaled layout container holding the fixed 794px actual-fit A4 canvas */}
+        <div
+          data-testid="a4-zoom-viewport"
+          data-zoom-percent={zoom.zoomPercent}
+          style={{
+            width: `${scaledWidth}px`,
+            height: `${scaledHeight}px`,
+          }}
+          className="no-print mx-auto"
+        >
+          <div
+            style={{
+              width: `${A4_PAGE_WIDTH_PX}px`,
+              transform: zoom.effectiveZoom === 1 ? undefined : `scale(${zoom.effectiveZoom})`,
+              transformOrigin: "top left",
+            }}
           >
-            Edit
-          </Button>
-          <Button
-            variant={mobileView === "preview" ? "primary" : "secondary"}
-            aria-pressed={mobileView === "preview"}
-            onClick={() => setMobileView("preview")}
-          >
-            Preview PDF
-          </Button>
+            <HarvardInlineSheet
+              doc={activeDraft}
+              aiEnabled={aiEnabled}
+              effectiveZoom={zoom.effectiveZoom}
+              fullNameInputRef={fullNameInputRef}
+              onUpdate={(patch) => updateActiveDraft(patch)}
+              onRequestAiRewrite={setAiTarget}
+              onPageCountChange={setPageCount}
+            />
+          </div>
         </div>
-      </div>
+
+        {/* Print: Clean Semantic Pure Harvard Vector Mirror (unscaled true A4) */}
+        <CvPreview doc={activeDraft} printOnly />
+      </main>
+
+      <ZoomControls
+        mode={zoom.mode}
+        fitZoom={zoom.fitZoom}
+        zoomPercent={zoom.zoomPercent}
+        canZoomIn={zoom.canZoomIn}
+        canZoomOut={zoom.canZoomOut}
+        onZoomIn={zoom.zoomIn}
+        onZoomOut={zoom.zoomOut}
+        onSelectPreset={zoom.setManualZoom}
+        onSelectFit={zoom.setFitMode}
+      />
+
+      <SamplePreviewModal
+        sampleId={previewSampleId}
+        onSelectSample={setPreviewSampleId}
+        onUseAsNewDraft={(sampleId) => {
+          createDraft(sampleId);
+          setPreviewSampleId(null);
+        }}
+        onClose={() => setPreviewSampleId(null)}
+      />
+
+      <AtsDrawer
+        open={atsDrawerOpen}
+        doc={activeDraft}
+        jobDescription={jobDescription}
+        onJobDescriptionChange={setJobDescription}
+        onClose={() => setAtsDrawerOpen(false)}
+      />
 
       <AiRewriteDrawer
         target={aiTarget}
@@ -160,6 +246,8 @@ export function CvEditorWorkspace({ initialTemplate, initialSampleId }: CvEditor
         onApplySuggestion={handleApplyAiSuggestion}
         onClose={() => setAiTarget(null)}
       />
+
+      <ErrorToast toast={errorToast} onDismiss={dismissErrorToast} />
     </div>
   );
 }

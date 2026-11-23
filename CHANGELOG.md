@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to **AksaraCV** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-23
+
+### Added
+
+- **Google Docs-Style Pure Harvard Inline Editor (`/`):** Direct WYSIWYG editing on a centered Pure Harvard A4 sheet (`Source Serif 4`, sharp `0px` corners, monochrome hierarchy, zero photo boxes) with guided Indonesian/English placeholders and 7 toggleable ATS-safe sections.
+- **Actual-Fit Multi-Page A4 Canvas & Floating Zoom Controls:** Physical `794×1123px` A4 paper layout with live zoom-invariant multi-page pagination (`1 Hal. A4`, `2 Hal. A4`), `Math.floor`-bounded Fit-to-Width scaling on narrow/mobile screens, floating bottom-right zoom pill (`50%`–`150%`, `Pas Layar`), and keyboard shortcuts (`Ctrl +`, `Ctrl -`, `Ctrl 0`).
+- **Compact Mobile Studio & Slide-Over Drawer:** Single-row `56px` mobile top bar with `44px` thumb-friendly touch targets, left slide-over `MobileNavDrawer` for secondary tools, compact `Unduh ▾` menu, and inverse-scaled floating entry controls (`>= 24px` visually even at `45%` mobile zoom).
+- **Read-Only Indonesian Sample Preview Modal:** Browse three curated Indonesian Harvard CV profiles (_Software Engineer_, _Fresh Graduate Manajemen_, _Admin Operasional & Logistik_) in actual-fit A4 preview with desktop tabs, compact `56px` mobile dropdown switcher, and independent modal zoom before confirming creation of a new draft.
+- **Free Vector PDF & OOXML DOCX Export:** Watermark-free `@media print` vector PDF rendering via a semantic print mirror (`#aksara-a4-print-sheet`) and ATS-clean Pure Harvard `.docx` generation via `POST /api/export/docx` with automatic omission of blank placeholder fields.
+- **Slide-Over ATS Diagnostics & Job Description Matcher:** Real-time deterministic ATS score (`0–100`), action-verb/metrics feedback, and matched vs. missing keyword analysis against a pasted target job description.
+- **Local-First Multi-Draft Persistence:** Automatic IndexedDB storage (with `localStorage` and memory fallbacks), legacy draft normalization, draft duplication/switching, and 1-click `.json` backup export/import with zero account sign-up required.
+- **Accessible Guardrails & Transient Feedback:** Focus-trapped modals and drawers (`useDialogA11y` with initial focus, `Tab` trap, focus restoration, and body scroll lock), `ConfirmDialog` confirmation gate for irreversible document clears/deletions, and a bottom-center `ErrorToast` (`4s` auto-dismiss, pauses on hover/focus) that auto-focuses `Nama Lengkap` when exporting without a name.
+- **Editorial SVG Favicon & Full Documentation Suite:** Dedicated `src/app/icon.svg`, updated `DESIGN.md`, `AGENTS.md`, `CONTRIBUTING.md`, and `ADR-0005`.
+
+### Changed
+
+- Consolidated legacy routes (`/buat-cv`, `/template-ats`, `/cek-ats`) into permanent redirects to the direct inline editor at `/`.
+- Standardized on the single-column Pure Harvard ATS layout, retiring split-pane forms and decorative multi-column/photo templates.
+- Held the AI Co-Writer feature as opt-in (`NEXT_PUBLIC_ENABLE_AI=true`, disabled by default in `v1.0.0`) while updating the default Gemini model to `gemini-2.5-flash` and requiring explicit submission for BYOK API keys.
+- Upgraded inline A4 placeholder contrast from `#9ca3af` to `#6b7280` (`4.83:1`) to satisfy WCAG 2.2 Level AA, and aligned inline `Pendidikan` field sizing (`degree`, `gpa`, `period`) to match the printed output 1:1.
+
+### Fixed
+
+- Resolved Next.js 16 dev hydration failures on LAN IPs and loopback (`127.0.0.1`) by auto-registering `localhost`, `127.0.0.1`, and active IPv4 network interfaces in `allowedDevOrigins`.
+- Eliminated the `1px` horizontal scrollbar in `SamplePreviewModal` Fit-to-Width mode on `390px` mobile screens by rounding fit scale down via `Math.floor`.
+- Fixed keyboard shortcut leakage where `Ctrl +/-` zoomed the background editor behind an open modal and `Escape` closed both a zoom popover and its enclosing modal simultaneously.
+- Fixed draft title editing so users can clear the title input freely during typing (restoring the `"CV Harvard"` default only on blur).
+- Fixed the first-click `+ Tambah` bug on an empty _Sertifikasi & Lisensi_ section and deferred `URL.revokeObjectURL` after download clicks for Safari iOS/Firefox reliability.
+- Eliminated the BYOK input fetch storm in `AiRewriteDrawer` and added graceful local fallback when a server-configured Gemini key fails upstream.
+
+### Security
+
+- Configured strict security headers (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and production `Strict-Transport-Security`) while disabling `X-Powered-By`.
+- Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
+- Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.

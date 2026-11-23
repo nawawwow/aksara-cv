@@ -23,7 +23,7 @@ describe("extractKeywordsFromJobDescription", () => {
 });
 
 describe("evaluateAtsScore", () => {
-  it("gives a high score and matches all keywords for a strong Indonesian Software Engineer CV", () => {
+  it("gives a high score and matches all keywords for a strong Indonesian Pure Harvard CV", () => {
     const sample = SAMPLE_CV_DRAFTS[0]!;
     const result = evaluateAtsScore(
       sample,
@@ -53,19 +53,21 @@ describe("evaluateAtsScore", () => {
     ).toBe(true);
   });
 
-  it("warns on empty or minimal CV drafts without metrics or experience", () => {
-    const emptyDraft = createEmptyCvDraft({
-      fullName: "Budi",
-      summary: "",
-      experiences: [],
-      educations: [],
-      skills: [],
+  it("ignores untouched empty starter placeholder entries when evaluating blank drafts", () => {
+    const blankDraft = createEmptyCvDraft({
+      fullName: "Budi Santoso",
     });
 
-    const result = evaluateAtsScore(emptyDraft);
-    expect(result.score).toBeLessThan(40);
+    const result = evaluateAtsScore(blankDraft);
+    expect(result.score).toBeLessThan(25);
     expect(result.warnings.some((w) => w.severity === "error")).toBe(true);
-    expect(result.warnings.some((w) => /pengalaman|keahlian|metrik/i.test(w.message))).toBe(true);
+  });
+
+  it("includes Projects section content when matching keywords and measuring impact metrics", () => {
+    const sample = SAMPLE_CV_DRAFTS[0]!;
+    const result = evaluateAtsScore(sample, "Menguasai IndexedDB dan Next.js untuk aplikasi POS");
+
+    expect(result.matchedKeywords.map((k) => k.toLowerCase())).toContain("indexeddb");
   });
 
   it("supports raw plain-text CV input for /cek-ats and flags unreadable/scanned PDF text", () => {
@@ -93,18 +95,6 @@ describe("evaluateAtsScore", () => {
     expect(rawResult.matchedKeywords.map((k) => k.toLowerCase())).toEqual(
       expect.arrayContaining(["typescript", "next.js", "tailwind"])
     );
-  });
-
-  it("adds an informational ATS warning when a profile photo is active in modern-ats", () => {
-    const withPhoto = {
-      ...SAMPLE_CV_DRAFTS[2]!,
-      templateId: "modern-ats" as const,
-      photoDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
-    };
-    const result = evaluateAtsScore(withPhoto);
-    expect(
-      result.warnings.some((w) => w.severity === "warn" && /foto profil/i.test(w.message))
-    ).toBe(true);
   });
 
   it("exports Indonesian action verbs list starting with strong imperative/me- verbs", () => {

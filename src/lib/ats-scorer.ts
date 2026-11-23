@@ -1,4 +1,4 @@
-import { shouldRenderPhoto, type CvDocument } from "./cv-schema";
+import { sanitizeCvForExport, type CvDocument } from "./cv-schema";
 
 export type AtsSeverity = "pass" | "warn" | "error";
 
@@ -71,7 +71,6 @@ export const ENGLISH_ACTION_VERBS = [
 ] as const;
 
 const STOPWORDS = new Set([
-  // Indonesian filler & JD boilerplate
   "dan",
   "atau",
   "yang",
@@ -114,7 +113,6 @@ const STOPWORDS = new Set([
   "kualifikasi",
   "tanggung",
   "jawab",
-  // English filler & JD boilerplate
   "the",
   "and",
   "or",
@@ -144,7 +142,7 @@ const STOPWORDS = new Set([
 ]);
 
 const METRIC_REGEX =
-  /(\d+([.,]\d+)?\s*(%|persen|x|kali|ribu|juta|miliar|tahun|bulan|minggu|hari|\+)?|rp\s*\d+|\$\s*\d+)/gi;
+  /(\d+([.,]\d+)?\s*(%|persen|x|kali|ribu|juta|miliar|tahun|bulan|minggu|hari|ms|fps|\+)?|rp\s*\d+|\$\s*\d+)/gi;
 const EMAIL_REGEX = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
 const PHONE_REGEX = /(?:\+62|62|0)[\s-]?\d[\d\s-]{6,14}\d/;
 
@@ -191,18 +189,22 @@ function flattenCvToText(doc: CvDocument): string {
   for (const exp of doc.experiences) {
     parts.push(exp.role, exp.company, exp.location ?? "", exp.period, ...exp.highlights);
   }
+  for (const proj of doc.projects ?? []) {
+    parts.push(proj.name, proj.role, proj.context ?? "", proj.period, ...proj.highlights);
+  }
   for (const edu of doc.educations) {
     parts.push(
       edu.institution,
       edu.degree,
       edu.fieldOfStudy ?? "",
+      edu.location ?? "",
       edu.period,
       edu.gpa ?? "",
       ...(edu.highlights ?? [])
     );
   }
   for (const org of doc.organizations) {
-    parts.push(org.role, org.organization, org.period, ...org.highlights);
+    parts.push(org.role, org.organization, org.location ?? "", org.period, ...org.highlights);
   }
 
   return parts.filter(Boolean).join("\n");
@@ -212,6 +214,9 @@ function extractHighlightLines(doc: CvDocument): string[] {
   const lines: string[] = [];
   for (const exp of doc.experiences) {
     lines.push(...exp.highlights);
+  }
+  for (const proj of doc.projects ?? []) {
+    lines.push(...proj.highlights);
   }
   for (const org of doc.organizations) {
     lines.push(...org.highlights);
@@ -365,13 +370,17 @@ function scoreCompleteness(
     });
   }
 
-  if (input.experiences.length > 0 || input.organizations.length > 0) {
+  if (
+    input.experiences.length > 0 ||
+    (input.projects ?? []).length > 0 ||
+    input.organizations.length > 0
+  ) {
     points += 8;
   } else {
     warnings.push({
       id: "missing-experience",
       severity: "error",
-      message: "Tambahkan minimal 1 Pengalaman Kerja atau Pengalaman Organisasi.",
+      message: "Tambahkan minimal 1 Pengalaman Kerja, Proyek, atau Pengalaman Organisasi.",
     });
   }
 
@@ -457,13 +466,14 @@ function evaluateKeywordMatch(
 }
 
 /**
- * Evaluates a structured CvDocument or extracted plain-text CV deterministically (0-100).
+ * Evaluates a structured Pure Harvard CvDocument or extracted plain-text CV deterministically (0-100).
  */
 export function evaluateAtsScore(
   input: CvDocument | string,
   jobDescription = ""
 ): AtsEvaluationResult {
-  const fullText = typeof input === "string" ? input : flattenCvToText(input);
+  const cleanedInput = typeof input === "string" ? input : sanitizeCvForExport(input);
+  const fullText = typeof cleanedInput === "string" ? cleanedInput : flattenCvToText(cleanedInput);
   const trimmedText = fullText.trim();
   const fullTextLower = trimmedText.toLowerCase();
 
@@ -484,20 +494,22 @@ export function evaluateAtsScore(
           id: "unreadable-text",
           severity: "error",
           message:
-            "Teks CV terlalu sedikit atau tidak terbaca. Jika Anda mengunggah PDF, pastikan PDF berisi teks asli (bukan hasil scan gambar).",
+            typeof cleanedInput === "string"
+              ? "Teks CV terlalu sedikit atau tidak terbaca. Jika Anda mengunggah PDF, pastikan PDF berisi teks asli (bukan hasil scan gambar)."
+              : "Mulai isi nama, kontak, dan pengalaman kerja pada lembaran CV untuk menghitung skor ATS secara penuh.",
         },
       ],
     };
   }
 
   const warnings: AtsWarning[] = [];
-  const completenessResult = scoreCompleteness(input, trimmedText);
+  const completenessResult = scoreCompleteness(cleanedInput, trimmedText);
   warnings.push(...completenessResult.warnings);
 
-  const isRawString = typeof input === "string";
+  const isRawString = typeof cleanedInput === "string";
   const highlightLines = isRawString
     ? extractLinesFromRawText(trimmedText)
-    : extractHighlightLines(input);
+    : extractHighlightLines(cleanedInput);
   const impactMetrics = scoreImpactMetrics(highlightLines, trimmedText, isRawString);
   if (impactMetrics === 0) {
     warnings.push({
@@ -535,16 +547,6 @@ export function evaluateAtsScore(
       severity: "warn",
       message:
         "Panjang teks CV melebihi batas ideal 1–2 halaman A4; pertimbangkan meringkas poin lama.",
-    });
-  }
-
-  if (typeof input !== "string" && shouldRenderPhoto(input)) {
-    formatting -= 2;
-    warnings.push({
-      id: "photo-active",
-      severity: "warn",
-      message:
-        "Foto profil aktif pada template Modern ATS. Untuk melamar ke perusahaan multinasional atau sistem ATS ketat, gunakan template Harvard tanpa foto.",
     });
   }
 

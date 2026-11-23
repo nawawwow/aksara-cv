@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CV_SECTION_LABELS,
-  PHOTO_MAX_DATA_URL_LENGTH,
   cvDocumentSchema,
   getSectionLabels,
-  shouldRenderPhoto,
+  normalizeLegacyCvInput,
+  sanitizeCvForExport,
   type CvDocument,
 } from "./cv-schema";
 import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "./cv-fixtures";
@@ -13,9 +13,10 @@ function buildValidCv(overrides: Partial<CvDocument> = {}): CvDocument {
   return {
     id: "draft-1",
     draftTitle: "CV Software Engineer",
-    updatedAt: "2026-11-17T10:00:00.000Z",
+    updatedAt: "2026-11-23T10:00:00.000Z",
     templateId: "harvard",
     cvLocale: "id",
+    hiddenSections: [],
     fullName: "Raka Pratama",
     headline: "Frontend Engineer",
     contact: {
@@ -39,12 +40,23 @@ function buildValidCv(overrides: Partial<CvDocument> = {}): CvDocument {
         ],
       },
     ],
+    projects: [
+      {
+        id: "proj-1",
+        name: "AksaraCV",
+        role: "Creator & Full-Stack Engineer",
+        context: "Proyek Pribadi",
+        period: "2025 – Sekarang",
+        highlights: ["Membangun editor CV Harvard langsung di atas lembaran A4 bebas paywall."],
+      },
+    ],
     educations: [
       {
         id: "edu-1",
         institution: "Universitas Indonesia",
         degree: "S1",
         fieldOfStudy: "Ilmu Komputer",
+        location: "Depok",
         period: "2019 – 2023",
         gpa: "3.78/4.00",
         highlights: ["Asisten Dosen Struktur Data & Algoritma"],
@@ -55,6 +67,7 @@ function buildValidCv(overrides: Partial<CvDocument> = {}): CvDocument {
         id: "org-1",
         role: "Ketua Divisi Teknologi",
         organization: "BEM Fakultas Ilmu Komputer",
+        location: "Depok",
         period: "2021 – 2022",
         highlights: ["Memimpin 12 anggota mengembangkan portal informasi mahasiswa."],
       },
@@ -65,14 +78,14 @@ function buildValidCv(overrides: Partial<CvDocument> = {}): CvDocument {
   };
 }
 
-describe("cvDocumentSchema", () => {
-  it("accepts a complete valid CvDocument", () => {
+describe("cvDocumentSchema (Pure Harvard)", () => {
+  it("accepts a complete valid Pure Harvard CvDocument including projects", () => {
     const result = cvDocumentSchema.safeParse(buildValidCv());
     expect(result.success).toBe(true);
   });
 
-  it("accepts empty optional URLs for linkedin and portfolio", () => {
-    const result = cvDocumentSchema.safeParse(
+  it("accepts empty optional URLs and clean bare domain strings for linkedin and portfolio", () => {
+    const emptyResult = cvDocumentSchema.safeParse(
       buildValidCv({
         contact: {
           email: "raka@example.com",
@@ -83,25 +96,31 @@ describe("cvDocumentSchema", () => {
         },
       })
     );
-    expect(result.success).toBe(true);
+    expect(emptyResult.success).toBe(true);
+
+    const bareDomainResult = cvDocumentSchema.safeParse(
+      buildValidCv({
+        contact: {
+          email: "raka@example.com",
+          phone: "08123456789",
+          location: "Bandung",
+          linkedin: "linkedin.com/in/rakapratama",
+          portfolio: "rakapratama.dev",
+        },
+      })
+    );
+    expect(bareDomainResult.success).toBe(true);
   });
 
-  it("rejects missing fullName with an Indonesian validation message", () => {
-    const result = cvDocumentSchema.safeParse(buildValidCv({ fullName: "   " }));
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      const messages = result.error.issues.map((issue) => issue.message);
-      expect(messages.some((msg) => /nama lengkap/i.test(msg))).toBe(true);
-    }
-  });
-
-  it("rejects invalid email format", () => {
+  it("rejects invalid email format when non-empty", () => {
     const result = cvDocumentSchema.safeParse(
       buildValidCv({
         contact: {
           email: "bukan-email",
           phone: "08123456789",
           location: "Jakarta",
+          linkedin: "",
+          portfolio: "",
         },
       })
     );
@@ -116,6 +135,7 @@ describe("cvDocumentSchema", () => {
           phone: "08123456789",
           location: "Jakarta",
           linkedin: "javascript:alert(1)",
+          portfolio: "",
         },
       })
     );
@@ -127,6 +147,7 @@ describe("cvDocumentSchema", () => {
           email: "raka@example.com",
           phone: "08123456789",
           location: "Jakarta",
+          linkedin: "",
           portfolio: "data:text/html,<script>alert(1)</script>",
         },
       })
@@ -134,61 +155,55 @@ describe("cvDocumentSchema", () => {
     expect(dataUrlResult.success).toBe(false);
   });
 
-  it("accepts valid PNG/JPEG photoDataUrl and rejects SVG or oversized payloads", () => {
-    const validPng = cvDocumentSchema.safeParse(
-      buildValidCv({
-        templateId: "modern-ats",
-        photoDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ",
-      })
-    );
-    expect(validPng.success).toBe(true);
-
-    const svgReject = cvDocumentSchema.safeParse(
-      buildValidCv({
-        templateId: "modern-ats",
-        photoDataUrl: "data:image/svg+xml;base64,PHN2Zz48c2NyaXB0Pjwvc2NyaXB0Pjwvc3ZnPg==",
-      })
-    );
-    expect(svgReject.success).toBe(false);
-
-    const oversized = `data:image/jpeg;base64,${"A".repeat(PHOTO_MAX_DATA_URL_LENGTH + 10)}`;
-    const sizeReject = cvDocumentSchema.safeParse(
-      buildValidCv({
-        templateId: "modern-ats",
-        photoDataUrl: oversized,
-      })
-    );
-    expect(sizeReject.success).toBe(false);
-  });
-});
-
-describe("template helpers & localized section headings", () => {
-  it("provides Indonesian and English section headings", () => {
-    expect(getSectionLabels("id").experiences).toBe(CV_SECTION_LABELS.id.experiences);
-    expect(getSectionLabels("en").experiences).toBe("Work Experience");
+  it("safely migrates legacy modern-ats and photoDataUrl payloads into Pure Harvard", () => {
+    const legacy = {
+      ...buildValidCv(),
+      templateId: "modern-ats",
+      photoDataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
+    };
+    const migrated = normalizeLegacyCvInput(legacy);
+    const parsed = cvDocumentSchema.safeParse(migrated);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.templateId).toBe("harvard");
+      expect("photoDataUrl" in parsed.data).toBe(false);
+    }
   });
 
-  it("renders profile photo only for modern-ats template when photoDataUrl is present", () => {
-    const withPhoto = buildValidCv({
-      templateId: "harvard",
-      photoDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+  it("strips hidden sections and empty placeholder blocks via sanitizeCvForExport", () => {
+    const blank = createEmptyCvDraft({
+      fullName: "Ahmad Nawawi",
+      hiddenSections: ["projects"],
     });
-    expect(shouldRenderPhoto(withPhoto)).toBe(false);
-    expect(shouldRenderPhoto({ ...withPhoto, templateId: "modern-ats" })).toBe(true);
-    expect(shouldRenderPhoto({ ...withPhoto, templateId: "modern-ats", photoDataUrl: "" })).toBe(
-      false
-    );
+    const sanitized = sanitizeCvForExport(blank);
+    expect(sanitized.experiences).toEqual([]);
+    expect(sanitized.projects).toEqual([]);
+    expect(sanitized.educations).toEqual([]);
+    expect(sanitized.organizations).toEqual([]);
+    expect(sanitized.certifications).toEqual([]);
   });
 });
 
-describe("CV starter fixtures", () => {
-  it("validates createEmptyCvDraft and all SAMPLE_CV_DRAFTS against cvDocumentSchema", () => {
-    expect(cvDocumentSchema.safeParse(createEmptyCvDraft()).success).toBe(true);
-    expect(SAMPLE_CV_DRAFTS.length).toBeGreaterThanOrEqual(3);
+describe("localized Pure Harvard section headings & starter fixtures", () => {
+  it("provides Indonesian and English headings for all 7 Harvard sections", () => {
+    expect(getSectionLabels("id").experiences).toBe(CV_SECTION_LABELS.id.experiences);
+    expect(getSectionLabels("id").projects).toBe("Proyek");
+    expect(getSectionLabels("en").experiences).toBe("Work Experience");
+    expect(getSectionLabels("en").projects).toBe("Projects");
+  });
 
+  it("validates createEmptyCvDraft and all SAMPLE_CV_DRAFTS against cvDocumentSchema", () => {
+    const empty = createEmptyCvDraft();
+    expect(cvDocumentSchema.safeParse(empty).success).toBe(true);
+    expect(empty.templateId).toBe("harvard");
+    expect(empty.experiences.length).toBe(1);
+    expect(empty.projects.length).toBe(1);
+
+    expect(SAMPLE_CV_DRAFTS.length).toBeGreaterThanOrEqual(3);
     for (const sample of SAMPLE_CV_DRAFTS) {
       const parsed = cvDocumentSchema.safeParse(sample);
       expect(parsed.success).toBe(true);
+      expect(sample.templateId).toBe("harvard");
     }
   });
 });

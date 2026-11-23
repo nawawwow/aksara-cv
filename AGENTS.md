@@ -1,0 +1,52 @@
+# AGENTS.md — AksaraCV Repository Instructions
+
+## Overview & Tech Stack
+
+Operational instructions for AI coding agents working in `aksara-cv`, a local-first Google Docs-style Pure Harvard ATS CV web application.
+
+- **Stack:** Next.js 16 (App Router), React 19, TypeScript 6 (`strict: true`), Tailwind CSS v4, Zustand v5 + IndexedDB, Zod v4, `docx`, Vitest v5, Playwright.
+- **Entry & UI:** `src/app/page.tsx` -> `src/components/editor/cv-editor-workspace.tsx` (actual-fit `794×1123px` A4 canvas, `useA4Pagination`, `useCanvasZoom`, `DocsHeaderBar`, `MobileNavDrawer`, `SamplePreviewModal`, `AtsDrawer`, `ConfirmDialog`, `ErrorToast`). Legacy routes (`/buat-cv`, `/template-ats`, `/cek-ats`) redirect to `/`.
+- **Export & Print:** `src/components/preview/cv-preview.tsx` (`#aksara-a4-print-sheet`) for `@media print` vector PDF; `src/lib/docx-builder.ts` + `src/app/api/export/docx/route.ts` for Pure Harvard OOXML `.docx`.
+- **State & Domain:** `src/store/cv-store.ts` (Zustand + `indexeddb-storage.ts`), `src/lib/cv-schema.ts`, `src/lib/ats-scorer.ts`.
+- **Opt-In AI Co-Writer:** Disabled by default (`NEXT_PUBLIC_ENABLE_AI=false`); activates only when `NEXT_PUBLIC_ENABLE_AI === "true"`.
+- **Pointers:** See [README.md](./README.md), [DESIGN.md](./DESIGN.md), [CHANGELOG.md](./CHANGELOG.md), [CONTRIBUTING.md](./CONTRIBUTING.md), and [docs/adr/](./docs/adr/).
+
+## Verified Commands (Package Manager: `npm`)
+
+### Setup, Dev & Production Build
+
+- Install dependencies: `npm install`
+- Development server: `npm run dev`
+- Production build: `npm run build`
+- Production preview: `npm run start`
+
+### Testing (Single-Test First Rule)
+
+Always run targeted single tests first before running the entire suite:
+
+- **Single test file:** `npx vitest run src/lib/ats-scorer.test.ts` (or `npm test -- src/lib/ats-scorer.test.ts`)
+- **Single test case:** `npx vitest run src/components/editor/cv-editor.test.tsx -t "ConfirmDialog"`
+- **Full unit suite (Vitest):** `npm test`
+- **Full E2E suite (Playwright):** `npm run test:e2e` (set `PLAYWRIGHT_PORT=3000` to reuse a running dev server)
+
+### Formatting, Lint & Typecheck Gates
+
+- Check formatting: `npm run format:check` (auto-fix: `npm run format`)
+- Lint: `npm run lint`
+- Typecheck: `npm run typecheck`
+
+## Code Style & Architectural Conventions
+
+- **Language Policy:** User-facing UI copy, ARIA labels, and error messages MUST use natural **Bahasa Indonesia**; code identifiers, comments, docstrings, PRs, and Git commit messages MUST be **English**.
+- **Strict 1:1 A4 Print Parity:** `#aksara-a4-editor-sheet` MUST remain fixed at `794px` width with `rounded-none` (`0px`) and zero HTML `<table>` layouts. Floating inline controls MUST consume `0px` in normal document flow.
+- **Accessibility (WCAG 2.2 AA):** All modals and drawers MUST use `src/components/editor/use-dialog-a11y.ts` (initial focus, `Tab` trap, focus restoration, body scroll lock). Mobile navbar buttons MUST stay `>= 44px`; desktop/floating controls `>= 24×24px`; inline placeholders `#6b7280` (`4.83:1`).
+- **Destructive Actions:** Document-level destructive actions (_Kosongkan Lembar Ini_, _Hapus Draf Ini_) MUST be guarded by `ConfirmDialog`.
+- **Commits & PRs:** Follow GitHub Flow, Conventional Commits 1.0.0, and semi-linear merges into `main`. Verify `format:check`, `lint`, `typecheck`, `test`, and `test:e2e` before opening a PR.
+
+## Boundaries & "Never Do" Rules
+
+- **Never** edit generated or vendor directories: `dist/`, `build/`, `.next/`, `node_modules/`, `test-results/`, `playwright-report/`.
+- **Never** manually edit `package-lock.json` or stage/commit `.env`, `.env.local`, API keys, credentials, or secrets.
+- **Never** introduce paywall locks, profile photo boxes, decorative gradients/neon glows, or permanent workspace banners violating [DESIGN.md](./DESIGN.md).
+- **Never** push directly to `main`, bypass hooks (`--no-verify`), or run remote write/release commands (`git push`, `git tag`, `gh release`) without explicit user approval.
+- **Never** enable AI Co-Writer by default (`NEXT_PUBLIC_ENABLE_AI` must stay opt-in `=== "true"`).

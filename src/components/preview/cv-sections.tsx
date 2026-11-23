@@ -1,59 +1,52 @@
-import { getSectionLabels, type CvDocument, type TemplateId } from "@/lib/cv-schema";
+import { getSectionLabels, type CvDocument } from "@/lib/cv-schema";
 
 interface CvTemplateSectionsProps {
   doc: CvDocument;
-  variant: TemplateId;
 }
 
-function SectionHeading({ title, isModern }: { title: string; isModern: boolean }) {
+function SectionHeading({ title }: { title: string }) {
   return (
-    <h2
-      className={`mb-2 border-b pb-1 text-[12px] font-bold tracking-[0.08em] uppercase ${
-        isModern ? "border-tertiary text-tertiary" : "border-primary text-primary"
-      }`}
-    >
+    <h2 className="mb-1.5 border-b border-black pb-0.5 text-[12px] font-bold tracking-[0.09em] text-black uppercase">
       {title}
     </h2>
   );
 }
 
 /**
- * Shared single-column semantic CV sections rendered identically across Harvard and Modern ATS.
+ * Pure Harvard single-column semantic CV sections used for print PDF rendering and clean preview.
  */
-export function CvTemplateSections({ doc, variant }: CvTemplateSectionsProps) {
+export function CvTemplateSections({ doc }: CvTemplateSectionsProps) {
   const labels = getSectionLabels(doc.cvLocale);
-  const isModern = variant === "modern-ats";
 
   return (
-    <div className="space-y-4 text-[13px] leading-[1.45] text-primary">
-      {doc.summary.trim() ? (
+    <div className="space-y-3.5 text-[11.5px] leading-[1.45] text-black">
+      {doc.summary ? (
         <section>
-          <SectionHeading title={labels.summary} isModern={isModern} />
-          <p className="whitespace-pre-line text-primary">{doc.summary.trim()}</p>
+          <SectionHeading title={labels.summary} />
+          <p className="whitespace-pre-line text-black">{doc.summary}</p>
         </section>
       ) : null}
 
       {doc.experiences.length > 0 ? (
         <section>
-          <SectionHeading title={labels.experiences} isModern={isModern} />
+          <SectionHeading title={labels.experiences} />
           <div className="space-y-3">
             {doc.experiences.map((exp) => (
               <div key={exp.id} className="cv-entry">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <p className="font-semibold text-primary">
-                    {exp.role}
-                    {exp.company ? (
-                      <span className="font-normal text-primary">
-                        {" "}
-                        — {exp.company}
-                        {exp.location ? `, ${exp.location}` : ""}
-                      </span>
-                    ) : null}
-                  </p>
-                  <span className="text-[12px] text-secondary">{exp.period}</span>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[12px] font-bold text-black">{exp.company}</h3>
+                  {exp.location ? (
+                    <span className="shrink-0 text-[11px] text-black">{exp.location}</span>
+                  ) : null}
+                </div>
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <p className="font-semibold text-black italic">{exp.role}</p>
+                  {exp.period ? (
+                    <span className="shrink-0 text-[11px] text-black italic">{exp.period}</span>
+                  ) : null}
                 </div>
                 {exp.highlights.length > 0 ? (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  <ul className="ml-4 list-disc space-y-0.5">
                     {exp.highlights.map((bullet, idx) => (
                       <li key={`${exp.id}-b-${idx}`}>{bullet}</li>
                     ))}
@@ -65,31 +58,28 @@ export function CvTemplateSections({ doc, variant }: CvTemplateSectionsProps) {
         </section>
       ) : null}
 
-      {doc.educations.length > 0 ? (
+      {doc.projects.length > 0 ? (
         <section>
-          <SectionHeading title={labels.educations} isModern={isModern} />
-          <div className="space-y-2.5">
-            {doc.educations.map((edu) => (
-              <div key={edu.id} className="cv-entry">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <p className="font-semibold text-primary">
-                    {edu.institution}
-                    {edu.degree ? (
-                      <span className="font-normal">
-                        {" "}
-                        — {[edu.degree, edu.fieldOfStudy].filter(Boolean).join(" ")}
-                      </span>
-                    ) : null}
-                  </p>
-                  <span className="text-[12px] text-secondary">
-                    {edu.period}
-                    {edu.gpa ? ` · ${labels.gpaLabel}: ${edu.gpa}` : ""}
-                  </span>
+          <SectionHeading title={labels.projects} />
+          <div className="space-y-3">
+            {doc.projects.map((proj) => (
+              <div key={proj.id} className="cv-entry">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[12px] font-bold text-black">{proj.name}</h3>
+                  {proj.context ? (
+                    <span className="shrink-0 text-[11px] text-black">{proj.context}</span>
+                  ) : null}
                 </div>
-                {edu.highlights && edu.highlights.length > 0 ? (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                    {edu.highlights.map((item, idx) => (
-                      <li key={`${edu.id}-h-${idx}`}>{item}</li>
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <p className="font-semibold text-black italic">{proj.role}</p>
+                  {proj.period ? (
+                    <span className="shrink-0 text-[11px] text-black italic">{proj.period}</span>
+                  ) : null}
+                </div>
+                {proj.highlights.length > 0 ? (
+                  <ul className="ml-4 list-disc space-y-0.5">
+                    {proj.highlights.map((bullet, idx) => (
+                      <li key={`${proj.id}-p-${idx}`}>{bullet}</li>
                     ))}
                   </ul>
                 ) : null}
@@ -99,23 +89,67 @@ export function CvTemplateSections({ doc, variant }: CvTemplateSectionsProps) {
         </section>
       ) : null}
 
+      {doc.educations.length > 0 ? (
+        <section>
+          <SectionHeading title={labels.educations} />
+          <div className="space-y-2.5">
+            {doc.educations.map((edu) => {
+              const degreeLine = [edu.degree, edu.fieldOfStudy].filter(Boolean).join(" ");
+              const rightMeta = [
+                edu.gpa ? `${labels.gpaLabel}: ${edu.gpa.replace(/^(IPK|GPA)[:\s]*/i, "")}` : "",
+                edu.period,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+
+              return (
+                <div key={edu.id} className="cv-entry">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-[12px] font-bold text-black">{edu.institution}</h3>
+                    {edu.location ? (
+                      <span className="shrink-0 text-[11px] text-black">{edu.location}</span>
+                    ) : null}
+                  </div>
+                  <div className="mb-1 flex items-baseline justify-between gap-2">
+                    <p className="font-semibold text-black italic">{degreeLine}</p>
+                    {rightMeta ? (
+                      <span className="shrink-0 text-[11px] text-black italic">{rightMeta}</span>
+                    ) : null}
+                  </div>
+                  {edu.highlights && edu.highlights.length > 0 ? (
+                    <ul className="ml-4 list-disc space-y-0.5">
+                      {edu.highlights.map((item, idx) => (
+                        <li key={`${edu.id}-h-${idx}`}>{item}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       {doc.organizations.length > 0 ? (
         <section>
-          <SectionHeading title={labels.organizations} isModern={isModern} />
+          <SectionHeading title={labels.organizations} />
           <div className="space-y-2.5">
             {doc.organizations.map((org) => (
               <div key={org.id} className="cv-entry">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <p className="font-semibold text-primary">
-                    {org.role}
-                    {org.organization ? (
-                      <span className="font-normal"> — {org.organization}</span>
-                    ) : null}
-                  </p>
-                  <span className="text-[12px] text-secondary">{org.period}</span>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-[12px] font-bold text-black">{org.organization}</h3>
+                  {org.location ? (
+                    <span className="shrink-0 text-[11px] text-black">{org.location}</span>
+                  ) : null}
+                </div>
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <p className="font-semibold text-black italic">{org.role}</p>
+                  {org.period ? (
+                    <span className="shrink-0 text-[11px] text-black italic">{org.period}</span>
+                  ) : null}
                 </div>
                 {org.highlights.length > 0 ? (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  <ul className="ml-4 list-disc space-y-0.5">
                     {org.highlights.map((bullet, idx) => (
                       <li key={`${org.id}-o-${idx}`}>{bullet}</li>
                     ))}
@@ -129,15 +163,15 @@ export function CvTemplateSections({ doc, variant }: CvTemplateSectionsProps) {
 
       {doc.skills.length > 0 ? (
         <section className="cv-entry">
-          <SectionHeading title={labels.skills} isModern={isModern} />
-          <p>{doc.skills.join(" • ")}</p>
+          <SectionHeading title={labels.skills} />
+          <p>{doc.skills.join(", ")}.</p>
         </section>
       ) : null}
 
       {doc.certifications.length > 0 ? (
         <section className="cv-entry">
-          <SectionHeading title={labels.certifications} isModern={isModern} />
-          <ul className="list-disc space-y-0.5 pl-5">
+          <SectionHeading title={labels.certifications} />
+          <ul className="ml-4 list-disc space-y-0.5">
             {doc.certifications.map((cert, idx) => (
               <li key={`cert-${idx}`}>{cert}</li>
             ))}

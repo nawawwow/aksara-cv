@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AlertBanner, AtsBadge, Button, DossierCard, Input, SiteHeader, Textarea } from "./index";
+import { AlertBanner, AtsBadge, Button, DossierCard, Input, Textarea } from "./index";
 
 describe("DESIGN.md UI primitives", () => {
   it("renders Button with 44px minimum height and triggers clicks unless disabled", () => {
@@ -67,18 +67,5 @@ describe("DESIGN.md UI primitives", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Gagal mengekspor dokumen.");
     expect(screen.getByRole("status")).toHaveTextContent("Draf tersimpan otomatis.");
-  });
-
-  it("renders SiteHeader with Indonesian routes and 44px navigation targets", () => {
-    render(<SiteHeader activePath="/buat-cv" />);
-
-    const templateLink = screen.getByRole("link", { name: /Template ATS/i });
-    const checkerLink = screen.getByRole("link", { name: /Cek Skor ATS/i });
-    const editorLink = screen.getByRole("link", { name: /Editor CV/i });
-
-    expect(templateLink).toHaveAttribute("href", "/template-ats");
-    expect(checkerLink).toHaveAttribute("href", "/cek-ats");
-    expect(editorLink).toHaveAttribute("href", "/buat-cv");
-    expect(editorLink.className).toContain("min-h-[44px]");
   });
 });
