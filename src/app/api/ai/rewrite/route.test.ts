@@ -6,6 +6,7 @@ describe("POST /api/ai/rewrite", () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv };
+    process.env.NEXT_PUBLIC_ENABLE_AI = "true";
     delete process.env.GEMINI_API_KEY;
     delete process.env.AI_MODEL_NAME;
     resetRewriteRateLimiter();
@@ -14,6 +15,21 @@ describe("POST /api/ai/rewrite", () => {
   afterEach(() => {
     process.env = originalEnv;
     vi.restoreAllMocks();
+  });
+
+  it("returns HTTP 403 by default when NEXT_PUBLIC_ENABLE_AI is not opted-in to true", async () => {
+    delete process.env.NEXT_PUBLIC_ENABLE_AI;
+    const req = new Request("http://localhost:3000/api/ai/rewrite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        role: "Engineer",
+        rawText: "Membangun layanan API pembayaran internal",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
   });
 
   it("returns HTTP 200 with deterministic fallback suggestions when no API key is configured", async () => {
@@ -36,7 +52,7 @@ describe("POST /api/ai/rewrite", () => {
     expect(json.suggestions.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("calls Gemini API using gemini-3.8-flash by default and prefers BYOK header", async () => {
+  it("calls Gemini API using gemini-2.5-flash by default and prefers BYOK header", async () => {
     process.env.GEMINI_API_KEY = "server-dummy-key";
 
     const fetchMock = vi.fn().mockResolvedValue(
@@ -85,7 +101,7 @@ describe("POST /api/ai/rewrite", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(calledUrl).toContain("gemini-3.8-flash:generateContent");
+    expect(calledUrl).toContain("gemini-2.5-flash:generateContent");
     const headers = init.headers as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("byok-user-key");
   });
@@ -136,14 +152,14 @@ describe("POST /api/ai/rewrite", () => {
     expect(Number(blockedRes.headers.get("Retry-After"))).toBeGreaterThan(0);
   });
 
-  it("returns HTTP 502 with safe Indonesian message when Gemini upstream fails", async () => {
+  it("gracefully falls back to local suggestions when server Gemini key fails, and returns 502 when BYOK key fails", async () => {
     process.env.GEMINI_API_KEY = "server-dummy-key";
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(new Response("upstream error", { status: 500 }))
     );
 
-    const req = new Request("http://localhost:3000/api/ai/rewrite", {
+    const serverReq = new Request("http://localhost:3000/api/ai/rewrite", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -155,9 +171,34 @@ describe("POST /api/ai/rewrite", () => {
       }),
     });
 
-    const res = await POST(req);
-    expect(res.status).toBe(502);
-    const json = (await res.json()) as { error: string };
-    expect(json.error).not.toContain("server-dummy-key");
+    const serverRes = await POST(serverReq);
+    expect(serverRes.status).toBe(200);
+    const serverJson = (await serverRes.json()) as {
+      source: string;
+      suggestions: string[];
+      fallbackReason?: string;
+    };
+    expect(serverJson.source).toBe("fallback");
+    expect(serverJson.fallbackReason).toBe("upstream_unavailable");
+    expect(serverJson.suggestions.length).toBeGreaterThanOrEqual(2);
+
+    const byokReq = new Request("http://localhost:3000/api/ai/rewrite", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.6",
+        "x-gemini-api-key": "invalid-user-byok-key",
+      },
+      body: JSON.stringify({
+        role: "Engineer",
+        rawText: "Membangun layanan API pembayaran internal",
+      }),
+    });
+
+    const byokRes = await POST(byokReq);
+    expect(byokRes.status).toBe(502);
+    const byokJson = (await byokRes.json()) as { error: string };
+    expect(byokJson.error).not.toContain("invalid-user-byok-key");
+    expect(byokJson.error).toMatch(/BYOK|kunci API/i);
   });
 });
