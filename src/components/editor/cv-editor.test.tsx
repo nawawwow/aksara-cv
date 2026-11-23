@@ -193,4 +193,25 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Pas Layar$/i }));
     expect(zoomBtn).toHaveTextContent("100%");
   });
+
+  it("opens the slide-over mobile left drawer and compact export dropdown cleanly", () => {
+    render(<CvEditorWorkspace />);
+
+    // Open mobile left menu drawer
+    fireEvent.click(screen.getByRole("button", { name: /Buka menu editor/i }));
+    const drawer = screen.getByRole("dialog", { name: /Menu editor mobile/i });
+    expect(drawer).toBeInTheDocument();
+
+    // Selecting a sample from mobile drawer closes drawer and opens SamplePreviewModal
+    fireEvent.click(screen.getByRole("button", { name: /Admin Operasional/i }));
+    expect(screen.queryByRole("dialog", { name: /Menu editor mobile/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /Pratinjau contoh CV/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Tutup pratinjau contoh/i }));
+
+    // Open compact mobile Unduh dropdown and verify PDF/DOCX menu items appear
+    fireEvent.click(screen.getByRole("button", { name: /^Unduh$/i }));
+    expect(screen.getByRole("menu", { name: /Pilih format unduhan CV/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Unduh PDF/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Unduh DOCX/i })).toBeInTheDocument();
+  });
 });

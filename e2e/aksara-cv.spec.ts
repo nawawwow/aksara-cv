@@ -44,8 +44,13 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     await page.reload();
     await expect(page.getByLabel("Nama Lengkap")).toHaveValue("Anisa Kartika");
 
-    // Open ATS Drawer and verify live scoring inside the sidebar
-    await page.getByRole("button", { name: /Skor ATS/i }).click();
+    // Open ATS Drawer and verify live scoring inside the sidebar (desktop button or compact mobile pill)
+    const desktopAtsBtn = page.getByRole("button", { name: /Skor ATS/i });
+    if (await desktopAtsBtn.isVisible()) {
+      await desktopAtsBtn.click();
+    } else {
+      await page.getByRole("button", { name: /Buka panel ATS/i }).click();
+    }
     await expect(page.getByRole("dialog", { name: /Panel Skor ATS/i })).toBeVisible();
     await page
       .getByLabel(/Deskripsi Lowongan Target/i)
@@ -57,7 +62,13 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     const docxResponsePromise = page.waitForResponse(
       (res) => res.url().includes("/api/export/docx") && res.request().method() === "POST"
     );
-    await page.getByRole("button", { name: /DOCX/i }).click();
+    const desktopDocxBtn = page.getByRole("button", { name: /Unduh DOCX/i });
+    if (await desktopDocxBtn.isVisible()) {
+      await desktopDocxBtn.click();
+    } else {
+      await page.getByRole("button", { name: /^Unduh$/i }).click();
+      await page.getByRole("menuitem", { name: /Unduh DOCX/i }).click();
+    }
     const docxResponse = await docxResponsePromise;
     expect(docxResponse.status()).toBe(200);
     expect(docxResponse.headers()["content-type"]).toContain(

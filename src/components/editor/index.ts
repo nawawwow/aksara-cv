@@ -10,6 +10,7 @@ export {
   type InlineTextProps,
   type InlineTextareaProps,
 } from "./inline-fields";
+export { MobileNavDrawer, type MobileNavDrawerProps } from "./mobile-nav-drawer";
 export { SamplePreviewModal, type SamplePreviewModalProps } from "./sample-preview-modal";
 export { ZoomControls, type ZoomControlsProps } from "./zoom-controls";
 export type { AiRewriteSection, AiRewriteTarget } from "./types";
