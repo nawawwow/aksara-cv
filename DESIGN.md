@@ -1,7 +1,7 @@
 ---
-version: "alpha"
+version: "1.0.0"
 name: "AksaraCV"
-description: "An editorial-grade ATS resume & CV studio modeled on Harvard broadsheet typography, warm archival cotton paper, and honest emerald verification ink."
+description: "A Google Docs-style Pure Harvard ATS CV studio modeled on archival cotton paper, crisp charcoal ink, physical 794x1123px A4 sheets, and honest emerald verification signals."
 colors:
   primary: "#111827"
   on-primary: "#FFFFFF"
@@ -14,34 +14,35 @@ colors:
   on-surface: "#111827"
   surface-subtle: "#F3F1EC"
   outline: "#E5E7EB"
+  placeholder: "#6B7280"
   warning: "#B45309"
   on-warning: "#FFFFFF"
   error: "#B91C1C"
   on-error: "#FFFFFF"
 typography:
-  display-lg:
-    fontFamily: "Instrument Serif"
-    fontSize: "48px"
+  cv-sheet:
+    fontFamily: "Source Serif 4"
+    fontSize: "11.5px"
     fontWeight: 400
-    lineHeight: 1.1
-    letterSpacing: "-0.02em"
+    lineHeight: 1.45
+    letterSpacing: "0em"
   h1:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: "36px"
+    fontSize: "24px"
     fontWeight: 700
-    lineHeight: 1.15
+    lineHeight: 1.2
     letterSpacing: "-0.02em"
   h2:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: "24px"
-    fontWeight: 600
-    lineHeight: 1.25
+    fontSize: "15px"
+    fontWeight: 700
+    lineHeight: 1.3
     letterSpacing: "-0.01em"
   body-md:
     fontFamily: "Plus Jakarta Sans"
-    fontSize: "16px"
+    fontSize: "14px"
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 1.55
     letterSpacing: "0em"
   label-sm:
     fontFamily: "Plus Jakarta Sans"
@@ -51,8 +52,8 @@ typography:
     letterSpacing: "0.02em"
   mono-metric:
     fontFamily: "JetBrains Mono"
-    fontSize: "13px"
-    fontWeight: 500
+    fontSize: "12px"
+    fontWeight: 600
     lineHeight: 1.2
     letterSpacing: "0.04em"
 rounded:
@@ -114,11 +115,11 @@ components:
     typography: "{typography.mono-metric}"
     rounded: "{rounded.full}"
     padding: "{spacing.xs}"
-  alert-error:
-    backgroundColor: "{colors.error}"
-    textColor: "{colors.on-error}"
+  toast-error:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
     typography: "{typography.label-sm}"
-    rounded: "{rounded.sm}"
+    rounded: "{rounded.md}"
     padding: "{spacing.md}"
 ---
 
@@ -126,72 +127,66 @@ components:
 
 ## Overview
 
-AksaraCV evokes the tactile calm of a **Harvard Career Office broadsheet dossier printed on warm archival cotton paper (`#FAF9F6`), marked with deep charcoal press ink (`#111827`) and a single Emerald verification stamp (`#0D6E4F`)**.
+AksaraCV evokes the tactile calm of a **Google Docs-inspired Harvard Career Office broadsheet studio**: physical white A4 sheets (`#FFFFFF`, `794×1123px`, sharp `0px` corners) resting on a warm archival stone desk (`#F3F1EC`), surrounded by quiet studio chrome (`#FAF9F6`), deep charcoal press ink (`#111827`), and a single Emerald verification stamp (`#0D6E4F`).
 
-Designed for Indonesian and global job seekers crafting ATS-compliant CVs across mobile phones and desktop split-pane editors, the interface strips away paywall-era SaaS clutter, decorative gradients, and visual anxiety. Every workspace pixel reinforces clarity: the left rail collects structured career facts, while the right sheet renders an exact A4 print-ready preview in real time.
+Designed for Indonesian and international job seekers editing ATS-compliant CVs directly inline across mobile phones and desktop monitors, the workspace eliminates side-by-side form clutter, paywall traps, decorative gradients, and permanent notification banners. Users type directly onto the exact A4 layout that exports 1:1 to PDF and DOCX.
 
 ## Colors
 
-The palette follows a strict **60-30-10 editorial print distribution** and enforces WCAG 2.2 AA (`>= 4.5:1`) text contrast across all interactive controls:
+The palette follows a strict **60-30-10 editorial print distribution** and enforces **WCAG 2.2 Level AA (`>= 4.5:1`)** contrast across all interactive copy and inline placeholders:
 
-- **Warm Cotton Paper (`{colors.neutral}`)**: Serves as the universal application canvas and editor desk backdrop; never pure `#FFFFFF` on full-bleed backgrounds.
-- **Recessed Folio Tray (`{colors.surface-subtle}`)**: Grounds sidebars, template drawers, and inactive tab wells beneath elevated dossier sheets.
-- **Crisp Dossier Sheet (`{colors.surface}`) & Press Ink (`{colors.on-surface}`)**: Reserved for the live A4 CV preview sheet, form inputs, and structured cards.
-- **Ink Charcoal (`{colors.primary}`) & (`{colors.on-primary}`)**: Carries all headings, primary prose, and hover-state dark buttons; never pure `#000000`.
-- **Archival Slate (`{colors.secondary}`) & (`{colors.on-secondary}`)**: Renders helper captions, section step counters, and secondary metadata labels.
-- **Deep Emerald (`{colors.tertiary}`) & (`{colors.on-tertiary}`)**: Appears exclusively on the primary CTA (`button-primary`, e.g., *"Unduh PDF Gratis"*) and passing ATS verification badges (`badge-ats-pass`).
-- **Hairline Rule (`{colors.outline}`)**: Draws `1px solid` structural borders around inputs, cards, and split-pane dividers.
-- **Amber Seal (`{colors.warning}`) & (`{colors.on-warning}`)**: Signals ATS keyword gaps or formatting warnings inside `badge-ats-warn` pills.
-- **Crimson Proof Mark (`{colors.error}`) & (`{colors.on-error}`)**: Communicates validation errors and missing required fields inside `alert-error` banners.
+- **Recessed Desk Surface (`{colors.surface-subtle}` — `#F3F1EC`)**: Universal desk backdrop beneath the centered physical A4 sheets.
+- **Warm Cotton Chrome (`{colors.neutral}` — `#FAF9F6`)**: Secondary toolbars, slide-over drawers, and subtle menu hover backgrounds.
+- **Crisp A4 Paper (`{colors.surface}` — `#FFFFFF`) & Press Ink (`#000000` on sheet / `#111827` in chrome)**: Reserved for the actual-fit A4 canvas, header bar, modals, and interactive cards.
+- **Ink Charcoal (`{colors.primary}` — `#111827`) & (`{colors.on-primary}` — `#FFFFFF`)**: Headings, primary prose, dark active pills, hover-state primary CTAs, and high-contrast floating `ErrorToast` surfaces.
+- **Archival Slate (`{colors.secondary}` — `#4B5563`)**: Secondary labels, page counters, metadata captions, and helper copy (`7.56:1` on white).
+- **Accessible Placeholder Slate (`{colors.placeholder}` — `#6B7280`)**: Inline Harvard sheet placeholder prompts (`4.83:1` on white — passes WCAG AA while remaining visually lighter than `#000000` user ink).
+- **Deep Emerald (`{colors.tertiary}` — `#0D6E4F`) & (`{colors.on-tertiary}` — `#FFFFFF`)**: Reserved strictly for primary download/confirmation CTAs, active focus rings on the A4 sheet, and passing ATS verification badges (`6.25:1`).
+- **Hairline Rule (`{colors.outline}` — `#E5E7EB`)**: Draws `1px solid` architectural borders around headers, menus, drawers, and physical A4 sheet boundaries.
+- **Amber Seal (`{colors.warning}` — `#B45309`)**: Signals multi-page warnings (`2 Hal. A4`) and moderate ATS scores (`60–79`).
+- **Crimson Proof Mark (`{colors.error}` — `#B91C1C`)**: Communicates destructive actions, low ATS scores (`< 60`), and validation alerts (`6.47:1`).
 
 ## Typography
 
-Typographic hierarchy separates **editorial authority** on marketing surfaces from **high-legibility precision** inside the CV builder and ATS telemetry:
+Typographic roles strictly separate **document ink** from **studio interface chrome**:
 
-- **Display (`{typography.display-lg}`) — Instrument Serif**: Used sparingly for landing hero headlines and editorial pull-quotes. Never used inside form labels or dense builder toolbars.
-- **Headings (`{typography.h1}`, `{typography.h2}`) — Plus Jakarta Sans**: Bold (`700`) and SemiBold (`600`) structural anchors with tight tracking (`-0.02em` to `-0.01em`) for Indonesian and English readability.
-- **Body & UI Controls (`{typography.body-md}`, `{typography.label-sm}`) — Plus Jakarta Sans**: Default interface copy (`16px`, `1.6` line-height) and crisp `13px` control labels.
-- **ATS Telemetry & Metrics (`{typography.mono-metric}`) — JetBrains Mono**: Enforces `font-variant-numeric: tabular-nums` on ATS compatibility scores, keyword match percentages, and character counts.
+- **Pure Harvard A4 Document (`{typography.cv-sheet}`) — Source Serif 4**: Used exclusively inside `#aksara-a4-editor-sheet`, `#aksara-a4-print-sheet`, and `SamplePreviewModal` (`25px` bold uppercase name, `12.5px` italic headline, `12px` bold tracked section headings, `11.5px` body bullets at `1.45` line-height).
+- **Studio UI & Controls (`{typography.h1}`, `{typography.h2}`, `{typography.body-md}`, `{typography.label-sm}`) — Plus Jakarta Sans**: Crisp sans-serif hierarchy for navigation headers, drawers, dialogs, and controls.
+- **Telemetry & Zoom Metrics (`{typography.mono-metric}`) — JetBrains Mono**: Enforces `font-variant-numeric: tabular-nums` on ATS scores (`93/100`), page count badges (`1 Hal. A4`), and zoom percentages (`45%`, `100%`).
 
 ## Layout
 
-- **Landing & SEO Pages**: 12-column responsive CSS grid centered within a `1200px` maximum container width, anchored on an `8px` spatial unit (`{spacing.xs}` through `{spacing.2xl}`).
-- **Split-Pane CV Builder (Desktop `>= 1024px`)**: Dual-column asymmetric workspace—a `45%` scrollable structured form editor over `{colors.neutral}` paired with a sticky `55%` live A4 CV canvas framed by `{colors.surface-subtle}`.
-- **Mobile Builder (`< 1024px`)**: Single-column editor with a persistent bottom action bar (`44px` minimum tap targets) to toggle between **Edit** and **Preview PDF** without horizontal scrolling.
+- **Desktop Studio (`>= 768px`)**: Sticky 2-tier Google Docs header (`DocsHeaderBar`: brand + editable title + DOCX/PDF CTAs on Tier 1; Drafts, Sample Preview, Section Toggles, ID/EN Locale, Page Counter, and ATS Drawer pill on Tier 2) above a centered, horizontally scrollable stage hosting stacked `794×1123px` A4 sheets separated by a `28px` gap.
+- **Mobile Studio (`< 768px`)**: Ultra-slim `56px` single-row sticky top bar (`44px` touch targets: Hamburger menu, inline document title, ATS score pill, and `Unduh ▾` dropdown) backed by a slide-over left `MobileNavDrawer` holding secondary tools.
+- **Actual-Fit Canvas & Zoom**: The A4 sheet never reflows responsively into narrow mobile columns. Instead, `useCanvasZoom` computes a `Math.floor`-bounded Fit-to-Width scale (`45%` on `390px`, `41%` on `360px`, capped at `100%` on desktop) paired with a floating bottom-right `ZoomControls` pill (`-`, `%` preset popover, `+`, `Pas Layar`).
+- **Zero-Height Floating Entry Controls**: Entry toolbars (`+ Poin`, `↑`, `↓`, `Hapus`) and bullet delete controls float out-of-flow on hover/focus (`>= 24×24px` at 100% zoom) and apply inverse-scale compensation below `75%` zoom so mobile tap targets stay `>= 24px` without distorting live A4 pagination.
 
 ## Elevation & Depth
 
-Hierarchy relies on **tonal paper layering and `1px` architectural hairline borders (`{colors.outline}`)** rather than heavy drop shadows:
+Hierarchy relies on **tonal paper layering and `1px` architectural borders** rather than decorative gradients:
 
-- **Desk Canvas (`0dp`)**: `{colors.neutral}` background.
-- **Tray & Navigation Chrome (`1dp`)**: `{colors.surface-subtle}` separated by `1px solid {colors.outline}`.
-- **Dossier Card & Inputs (`2dp`)**: `{colors.surface}` with `1px solid {colors.outline}` border and zero blur.
-- **A4 Print Sheet (`3dp`)**: `{colors.surface}` framed by `1px solid {colors.outline}` and a subtle crisp paper shadow (`0 4px 20px rgba(17, 24, 39, 0.06)`) to evoke physical bond paper resting on a desk.
+- **Desk Canvas (`0dp`)**: `{colors.surface-subtle}` (`#F3F1EC`).
+- **Sticky Navigation Chrome (`1dp`)**: `{colors.surface}` with `1px solid {colors.outline}` bottom border and subtle `0 1px 4px rgba(17, 24, 39, 0.04)` shadow.
+- **Physical A4 Paper Sheets (`2dp`)**: `{colors.surface}` with `1px solid {colors.outline}` and crisp bond-paper elevation (`0 6px 28px rgba(17, 24, 39, 0.08), 0 1px 4px rgba(17, 24, 39, 0.05)`).
+- **Floating Overlays (`3dp`)**: `ZoomControls` pill (`z-30`), slide-over drawers & `SamplePreviewModal` (`z-50`), `ErrorToast` (`z-50`), and destructive `ConfirmDialog` (`z-60`).
 
 ## Shapes
 
-Corner geometry remains disciplined and editorial across all viewports:
+- **Sharp Print Edge (`0px`)**: Strictly enforced on `#aksara-a4-editor-sheet` and `#aksara-a4-print-sheet` to mirror real trimmed A4 paper.
+- **Architectural Controls (`4px`)**: Applied to buttons, header inputs, menus, and entry action pills.
+- **Dialogs & Toasts (`8px`)**: Applied to `ConfirmDialog`, `ErrorToast`, `SamplePreviewModal` (desktop), and `DossierCard`.
+- **Telemetry & Zoom Pills (`9999px`)**: Reserved for `AtsBadge`, page-count pills, sample switcher tabs, and the floating `ZoomControls` capsule.
 
-- **Sharp Print Edge (`{rounded.none}` — `0px`)**: Strictly used for the rendered A4 CV document preview itself, mimicking real trimmed paper.
-- **Architectural Controls (`{rounded.sm}` — `4px`)**: Applied to `button-primary`, `button-secondary`, `input-field`, and `alert-error`.
-- **Workspace Containers (`{rounded.md}` — `8px`)**: Applied to `card-dossier`, template selector tiles, and modal dialogs.
-- **Large Feature Panels (`{rounded.lg}` — `12px`)**: Reserved for hero showcase frames and AI prompt drawers.
-- **Telemetry Pills (`{rounded.full}` — `9999px`)**: Reserved exclusively for compact status pills (`badge-ats-pass`, `badge-ats-warn`).
+## Interaction, Accessibility & Feedback Rules
 
-## Components
-
-- **Primary Action (`button-primary` / `button-primary-hover`)**: Minimum `44px` height, `{colors.tertiary}` fill transitioning to `{colors.primary}` on hover, `{colors.on-tertiary}` text, `{rounded.sm}` radius, horizontal padding `{spacing.md}`. Limited to one primary action per viewport (e.g., *"Buat CV Gratis"* or *"Unduh PDF"*).
-- **Secondary Action (`button-secondary`)**: Minimum `44px` height, `{colors.surface}` fill, `1px solid {colors.outline}` border, `{colors.primary}` text, `{rounded.sm}` radius.
-- **Dossier Card (`card-dossier`)**: `{colors.surface}` fill, `{colors.on-surface}` ink, `1px solid {colors.outline}` border, `{rounded.md}` corners, `{spacing.lg}` internal padding.
-- **Form Input (`input-field`)**: Minimum `44px` height, `{colors.surface}` fill, `1px solid {colors.outline}` resting border shifting to `2px solid {colors.tertiary}` on focus, `{rounded.sm}` radius.
-- **ATS Status Pills (`badge-ats-pass` / `badge-ats-warn`)**: Compact `{rounded.full}` pills using `{typography.mono-metric}` for scores (e.g., `ATS 94/100`) and keyword diagnostics.
-- **Error Banner (`alert-error`)**: `{colors.error}` background with `{colors.on-error}` text, `{rounded.sm}` corners, and `{spacing.md}` padding.
+- **Focus Trapping & Scroll Lock**: Every modal and slide-over drawer (`MobileNavDrawer`, `AtsDrawer`, `SamplePreviewModal`, `ConfirmDialog`, `AiRewriteDrawer`) uses `useDialogA11y` to move initial focus inside, trap `Tab`/`Shift+Tab`, restore focus on close, and lock background body scroll.
+- **Reversibility & Error Prevention**: Irreversible document-level actions (*Kosongkan Lembar Ini*, *Hapus Draf Ini*) require explicit confirmation via `ConfirmDialog` (`role="alertdialog"`).
+- **Zero Permanent Banners**: Transient errors appear exclusively in a bottom-center `ErrorToast` (`4s` auto-dismiss, pauses on hover/focus, dismissible via button or `Escape`, positioned `bottom-16` on mobile to clear `ZoomControls`).
 
 ## Do's and Don'ts
 
-- **Do** preserve the `60-30-10` surface ratio—keep `{colors.neutral}` as the calm desk backdrop and reserve `{colors.tertiary}` strictly for primary CTAs and verified ATS pass states.
-- **Do** enforce `44px` minimum touch targets on every mobile and desktop form control (`button-primary`, `button-secondary`, `input-field`) and apply `tabular-nums` on all ATS scores.
-- **Do** keep the A4 CV preview sheet at `{rounded.none}` (`0px`) corners so users judge exact print margins accurately.
-- **Don't** introduce purple-indigo gradients, neon glow blurs, floating 3D shapes, or unapproved inline hex colors outside the `colors:` token map.
-- **Don't** place paywall locks, blurred preview overlays, or surprise pricing modals over the PDF download flow—every core export control must use transparent, honest states.
-- **Don't** mix bubbly `24px` pill containers with `4px` architectural controls, or exceed two font families (`Instrument Serif` + `Plus Jakarta Sans`, plus `JetBrains Mono` strictly for metrics) in a single view.
+- **Do** keep `#aksara-a4-editor-sheet` fixed at `794px` width with `0px` border radius and zero HTML `<table>` layouts for strict 1:1 print parity and ATS compliance.
+- **Do** preserve `44px` tap targets on mobile navigation controls and `>= 24px` minimum targets on desktop/floating inline controls.
+- **Do** ensure all user-facing copy uses honest, plain **Bahasa Indonesia** without SaaS marketing buzzwords.
+- **Don't** add gradients, neon blur orbs, profile photo placeholders, multi-column CV grids, paywall gates, or permanent workspace banners.
+- **Don't** mutate document height with in-flow helper buttons that break 1:1 live-to-print A4 pagination.
