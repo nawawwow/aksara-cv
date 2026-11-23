@@ -18,28 +18,28 @@ All user-facing copy, CV templates, ATS diagnostics, and AI writing prompts are 
 
 ### Core Product Capabilities
 
-- **100% Bahasa Indonesia Interface:** Localized landing pages, guided form labels, action verbs (*kata kerja aktif*), and HR-ready Indonesian CV sections (*Ringkasan Profil*, *Pengalaman Kerja*, *Pendidikan*, *Organisasi*, *Keahlian*).
-- **Template CV ATS & Gaya Harvard:** Clean single-column print layouts (`0px` page corners) engineered for deterministic text extraction by ATS parsers without tables or floating text boxes.
-- **Gratis Tanpa Jebakan Paywall:** Real-time A4 preview and instant **PDF** / **DOCX** export with zero watermarks and no forced checkout at the download step.
-- **ATS Score & Keyword Checker:** Client-side and server-assisted scoring (`0–100`) evaluating section completeness, quantifiable impact metrics, and keyword match against a target *job description*.
-- **AI Co-Writer (Bahasa Indonesia):** Transforms raw bullet notes into concise, metric-driven Indonesian achievement statements tailored to the target role.
-- **Mobile-First Split Editor:** Sticky dual-pane editor on desktop (`>= 1024px`) and one-tap **Edit / Preview PDF** bottom switcher (`44px` touch targets) on smartphones.
+- **Direct Google Docs-Style Pure Harvard Editor (`/`):** Opens immediately into a distraction-free centered A4 Pure Harvard canvas (`Source Serif 4`, crisp `0px` corners, monochrome hierarchy, zero photo boxes) with guided placeholder blocks ready to type in place.
+- **100% Bahasa Indonesia Interface (+ EN CV Toggle):** Native Indonesian studio UI paired with 1-click **ID / EN** CV header switching and visibility toggles across 7 ATS-safe sections (*Ringkasan Profil*, *Pengalaman Kerja*, *Proyek*, *Pendidikan*, *Organisasi & Kepemimpinan*, *Keahlian*, *Sertifikasi & Lisensi*).
+- **Gratis Tanpa Jebakan Paywall:** Real-time inline A4 editing with clean vector `@media print` **PDF** export and structured Pure Harvard **DOCX** download — empty placeholder blocks are automatically omitted on export.
+- **Slide-Over ATS Score & Keyword Checker:** Non-intrusive right drawer evaluating section completeness, quantifiable impact metrics, and keyword match against a target *job description* directly alongside the live multi-page A4 Harvard canvas.
+- **Inline AI Co-Writer (Bahasa Indonesia):** Context-aware `AI` trigger directly on experience, project, and organization bullets that rewrites raw notes into concise, metric-driven achievement statements.
+- **Local-First Persistence (No Login):** Auto-saves multiple drafts locally in browser IndexedDB with legacy draft migration and 1-click JSON backup export/import.
 
 ---
 
 ## Architecture
 
-AksaraCV follows a **Next.js App Router** architecture with strict separation between the Indonesian UI presentation layer, the deterministic ATS parser/scorer, the AI rewriting API route, and the A4 print/export engine.
+AksaraCV follows a **Next.js App Router** architecture with strict separation between the Google Docs-inspired inline editor, the semantic print mirror (`#aksara-a4-print-sheet`), the deterministic ATS parser/scorer, the AI rewriting API route, and the Pure Harvard DOCX/PDF export engine.
 
 ```mermaid
 flowchart LR
-    User["Pencari Kerja (HP / Desktop)"] --> Editor["Split-Pane CV Editor (id-ID)"]
+    User["Pencari Kerja (HP / Desktop)"] --> Editor["Direct Inline A4 Harvard Editor (/)"]
     Editor --> Store["Local Draft & State (IndexedDB / Zustand)"]
-    Editor --> ATS["ATS Checker & Keyword Matcher"]
+    Editor --> ATS["Slide-Over ATS Drawer & /cek-ats"]
     Editor --> AI["POST /api/ai/rewrite (Bahasa Indonesia)"]
-    ATS --> Preview["Live A4 Print Sheet (Harvard / ATS)"]
     AI --> Editor
-    Preview --> Export["Free Export Engine (PDF / DOCX)"]
+    Editor --> PrintMirror["Semantic Pure Harvard Print Mirror & DOCX Builder"]
+    PrintMirror --> Export["Free Export Engine (PDF / DOCX)"]
 ```
 
 ### Repository Structure
@@ -53,18 +53,19 @@ aksara-cv/
 ├── next.config.ts             # Next.js configuration & Indonesian SEO headers
 ├── package.json               # Dependencies & npm scripts
 └── src/
-    ├── app/                   # Next.js App Router pages (/, /buat-cv, /template-ats, /cek-ats)
+    ├── app/                   # Next.js App Router pages (/ direct editor, redirects for /buat-cv, /template-ats & /cek-ats)
     │   ├── api/               # Route handlers (/api/ai/rewrite, /api/export/docx)
-    │   └── layout.tsx         # Root layout with Instrument Serif, Plus Jakarta Sans & JetBrains Mono
-    ├── components/            # UI primitives matching DESIGN.md (44px controls, warm paper canvas)
-    │   ├── editor/            # Indonesian CV form sections & mobile Edit/Preview switcher
-    │   ├── preview/           # Real-time A4 print-ready CV templates (Harvard, Modern ATS)
+    │   └── layout.tsx         # Root layout with Source Serif 4 (A4 sheet), Plus Jakarta Sans & JetBrains Mono
+    ├── components/            # UI primitives matching DESIGN.md (warm desk surface, emerald ATS signals)
+    │   ├── editor/            # Google Docs 2-tier header bar, direct inline A4 Harvard sheet, ATS & AI drawers
+    │   ├── preview/           # Clean semantic Pure Harvard A4 print mirror & overflow estimator
     │   └── ats/               # ATS score gauge & keyword gap diagnostics
     ├── lib/                   # Core business logic
     │   ├── ats-scorer.ts      # Deterministic ATS scoring & Indonesian action-verb checks
-    │   ├── cv-schema.ts       # Zod schema & TypeScript types for CV data
+    │   ├── cv-schema.ts       # Zod schema, export sanitizer & legacy draft normalizer
+    │   ├── docx-builder.ts    # Pure Harvard serif OOXML DOCX builder
     │   └── export-pdf.ts      # Watermark-free A4 PDF & DOCX export helpers
-    └── styles/                # Global Tailwind CSS v4 theme tokens synced with DESIGN.md
+    └── styles/                # Global Tailwind CSS v4 theme tokens & @media print rules
 ```
 
 ---
@@ -91,7 +92,7 @@ cp .env.local.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000` in your browser to access the Indonesian landing page and `/buat-cv` split-pane editor.
+Open `http://localhost:3000` in your browser to launch the Pure Harvard inline CV editor directly (legacy `/buat-cv` and `/template-ats` paths redirect cleanly to `/`).
 
 ---
 
