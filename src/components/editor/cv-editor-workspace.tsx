@@ -12,15 +12,18 @@ import { ErrorToast, type ErrorToastItem } from "./error-toast";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
 import { SamplePreviewModal } from "./sample-preview-modal";
 import type { AiRewriteTarget } from "./types";
+import { A4_PAGE_WIDTH_PX, getStackedA4Height } from "./use-a4-pagination";
+import { useCanvasZoom } from "./use-canvas-zoom";
+import { ZoomControls } from "./zoom-controls";
 
 export interface CvEditorWorkspaceProps {
   initialSampleId?: string;
 }
 
 /**
- * Full-focus Google Docs-style Pure Harvard CV studio with direct inline multi-page A4 editing,
- * sticky 2-tier toolbar, slide-over ATS diagnostics drawer, vector print mirror,
- * and floating bottom-center error-only toast notifications.
+ * Full-focus Google Docs-style Pure Harvard CV studio with a fixed 794px actual-fit multi-page
+ * A4 canvas, Canva/Figma-style floating zoom controls, slide-over ATS diagnostics drawer,
+ * vector print mirror, and floating bottom-center error-only toast notifications.
  */
 export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const drafts = useCvStore((s) => s.drafts);
@@ -43,6 +46,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   );
 
   const appliedQueryRef = useRef(false);
+  const stageRef = useRef<HTMLElement>(null);
   const fullNameInputRef = useRef<HTMLInputElement>(null);
   const toastCounterRef = useRef(0);
   const [pageCount, setPageCount] = useState(1);
@@ -52,6 +56,15 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const [errorToast, setErrorToast] = useState<ErrorToastItem | null>(null);
 
   const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI !== "false";
+
+  const zoom = useCanvasZoom(stageRef, {
+    paddingPx: 32,
+    enableShortcuts: true,
+  });
+
+  const unscaledHeight = getStackedA4Height(pageCount);
+  const scaledWidth = Math.round(A4_PAGE_WIDTH_PX * zoom.effectiveZoom);
+  const scaledHeight = Math.round(unscaledHeight * zoom.effectiveZoom);
 
   const showErrorToast = useCallback((message: string) => {
     toastCounterRef.current += 1;
@@ -158,20 +171,53 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         onFocusFullName={focusFullNameField}
       />
 
-      <main className="flex-1 px-3 py-6 sm:px-6 sm:py-8 print:p-0">
-        {/* Screen: Interactive Multi-Page Direct Inline Harvard A4 Editor */}
-        <HarvardInlineSheet
-          doc={activeDraft}
-          aiEnabled={aiEnabled}
-          fullNameInputRef={fullNameInputRef}
-          onUpdate={(patch) => updateActiveDraft(patch)}
-          onRequestAiRewrite={setAiTarget}
-          onPageCountChange={setPageCount}
-        />
+      <main
+        ref={stageRef}
+        className="w-full flex-1 overflow-x-auto px-4 pt-5 pb-20 sm:px-6 sm:pt-7 sm:pb-24 print:overflow-visible print:p-0"
+      >
+        {/* Screen: Scaled layout container holding the fixed 794px actual-fit A4 canvas */}
+        <div
+          data-testid="a4-zoom-viewport"
+          data-zoom-percent={zoom.zoomPercent}
+          style={{
+            width: `${scaledWidth}px`,
+            height: `${scaledHeight}px`,
+          }}
+          className="no-print mx-auto"
+        >
+          <div
+            style={{
+              width: `${A4_PAGE_WIDTH_PX}px`,
+              transform: zoom.effectiveZoom === 1 ? undefined : `scale(${zoom.effectiveZoom})`,
+              transformOrigin: "top left",
+            }}
+          >
+            <HarvardInlineSheet
+              doc={activeDraft}
+              aiEnabled={aiEnabled}
+              fullNameInputRef={fullNameInputRef}
+              onUpdate={(patch) => updateActiveDraft(patch)}
+              onRequestAiRewrite={setAiTarget}
+              onPageCountChange={setPageCount}
+            />
+          </div>
+        </div>
 
-        {/* Print: Clean Semantic Pure Harvard Vector Mirror */}
+        {/* Print: Clean Semantic Pure Harvard Vector Mirror (unscaled true A4) */}
         <CvPreview doc={activeDraft} printOnly />
       </main>
+
+      <ZoomControls
+        mode={zoom.mode}
+        fitZoom={zoom.fitZoom}
+        zoomPercent={zoom.zoomPercent}
+        canZoomIn={zoom.canZoomIn}
+        canZoomOut={zoom.canZoomOut}
+        onZoomIn={zoom.zoomIn}
+        onZoomOut={zoom.zoomOut}
+        onSelectPreset={zoom.setManualZoom}
+        onSelectFit={zoom.setFitMode}
+      />
 
       <SamplePreviewModal
         sampleId={previewSampleId}

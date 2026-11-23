@@ -11,4 +11,5 @@ export {
   type InlineTextareaProps,
 } from "./inline-fields";
 export { SamplePreviewModal, type SamplePreviewModalProps } from "./sample-preview-modal";
+export { ZoomControls, type ZoomControlsProps } from "./zoom-controls";
 export type { AiRewriteSection, AiRewriteTarget } from "./types";

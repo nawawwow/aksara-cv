@@ -44,7 +44,7 @@ function applyBlockPush(el: HTMLElement, deltaPx: number): void {
 }
 
 function readNaturalSignature(flowEl: HTMLElement, blocks: HTMLElement[]): string {
-  const parts: string[] = [String(Math.round(flowEl.clientWidth))];
+  const parts: string[] = [String(Math.round(flowEl.offsetWidth))];
   for (const block of blocks) {
     const push = Number(block.dataset.a4Push ?? "0");
     const naturalH =
@@ -57,8 +57,10 @@ function readNaturalSignature(flowEl: HTMLElement, blocks: HTMLElement[]): strin
 }
 
 /**
- * Dynamically paginates `[data-cv-block]` elements across physical Google Docs-style A4 sheets
+ * Dynamically paginates `[data-cv-block]` elements across physical fixed 794x1123px A4 sheets
  * without unmounting React inputs (preserving cursor focus while typing).
+ * Normalizes `getBoundingClientRect()` by the active CSS transform scale so pagination stays
+ * 100% invariant across mobile Fit-to-Width and manual zoom levels.
  */
 export function useA4Pagination(
   flowRef: RefObject<HTMLElement | null>,
@@ -84,29 +86,16 @@ export function useA4Pagination(
       const blocks = Array.from(flowEl.querySelectorAll<HTMLElement>("[data-cv-block='true']"));
       if (blocks.length === 0) return;
 
-      // Skip measurement in non-layout environments (JSDOM) or narrow mobile viewports (< 640px)
+      // Skip measurement in non-layout environments such as JSDOM
       const flowRect = flowEl.getBoundingClientRect();
-      if (flowRect.width === 0 && flowRect.height === 0) return;
-
-      if (flowRect.width < 640) {
-        for (const block of blocks) {
-          clearBlockPush(block);
-        }
-        lastSigRef.current = "";
-        if (lastPageCountRef.current !== 1) {
-          if (syncRafId !== null) window.cancelAnimationFrame(syncRafId);
-          syncRafId = window.requestAnimationFrame(() => {
-            syncRafId = null;
-            lastPageCountRef.current = 1;
-            setPageCount(1);
-            onPageCountChangeRef.current?.(1);
-          });
-        }
-        return;
-      }
+      const unscaledWidth = flowEl.offsetWidth;
+      if (unscaledWidth === 0 || flowRect.width === 0) return;
 
       const sig = readNaturalSignature(flowEl, blocks);
       if (!force && sig === lastSigRef.current) return;
+
+      // Active CSS transform scale (e.g. 0.45 on 390px Fit, 1.0 on desktop, 1.5 zoomed in)
+      const scale = flowRect.width / unscaledWidth;
 
       // 1. Reset any previously applied page-break pushes
       for (const block of blocks) {
@@ -114,6 +103,7 @@ export function useA4Pagination(
       }
 
       const flowTop = flowEl.getBoundingClientRect().top;
+      const toLayoutY = (viewportY: number) => (viewportY - flowTop) / scale;
       let currentPage = 0;
 
       const contentTop = (page: number) => page * A4_PAGE_STRIDE_PX + A4_PAGE_MARGIN_Y_PX;
@@ -124,8 +114,8 @@ export function useA4Pagination(
       for (let i = 0; i < blocks.length; i += 1) {
         const block = blocks[i]!;
         let rect = block.getBoundingClientRect();
-        let blockTop = rect.top - flowTop;
-        let blockBottom = rect.bottom - flowTop;
+        let blockTop = toLayoutY(rect.top);
+        let blockBottom = toLayoutY(rect.bottom);
 
         // Keep section headings & entry headers glued to their immediate follower block
         let effectiveBottom = blockBottom;
@@ -136,7 +126,7 @@ export function useA4Pagination(
           }
           if (k > i) {
             const followerRect = blocks[k]!.getBoundingClientRect();
-            effectiveBottom = Math.max(blockBottom, followerRect.bottom - flowTop);
+            effectiveBottom = Math.max(blockBottom, toLayoutY(followerRect.bottom));
           }
         }
 
@@ -151,8 +141,8 @@ export function useA4Pagination(
           currentPage = targetPage;
 
           rect = block.getBoundingClientRect();
-          blockTop = rect.top - flowTop;
-          blockBottom = rect.bottom - flowTop;
+          blockTop = toLayoutY(rect.top);
+          blockBottom = toLayoutY(rect.bottom);
         }
 
         // If a single tall block itself spans past the page bottom, advance currentPage accordingly
@@ -197,9 +187,6 @@ export function useA4Pagination(
         : null;
     observer?.observe(flowEl);
 
-    const onResize = () => scheduleRecalc(true);
-    window.addEventListener("resize", onResize);
-
     // Re-measure once web fonts (Source Serif 4) finish loading
     let cancelled = false;
     if (document.fonts?.ready) {
@@ -213,7 +200,6 @@ export function useA4Pagination(
       if (syncRafId !== null) window.cancelAnimationFrame(syncRafId);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       observer?.disconnect();
-      window.removeEventListener("resize", onResize);
     };
   }, [flowRef, depsKey]);
 

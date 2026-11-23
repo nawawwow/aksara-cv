@@ -169,4 +169,28 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Tutup notifikasi error/i }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("controls actual-fit A4 zoom via floating ZoomControls pill and presets", () => {
+    render(<CvEditorWorkspace />);
+
+    const viewport = screen.getByTestId("a4-zoom-viewport");
+    const zoomBtn = screen.getByTestId("zoom-percent-button");
+    expect(zoomBtn).toHaveTextContent("100%");
+    expect(viewport).toHaveAttribute("data-zoom-percent", "100");
+
+    // Step up to 125%
+    fireEvent.click(screen.getByRole("button", { name: /Perbesar zoom/i }));
+    expect(zoomBtn).toHaveTextContent("125%");
+    expect(viewport).toHaveAttribute("data-zoom-percent", "125");
+
+    // Open preset menu and pick 75%
+    fireEvent.click(zoomBtn);
+    fireEvent.click(screen.getByRole("menuitem", { name: "75%" }));
+    expect(zoomBtn).toHaveTextContent("75%");
+    expect(viewport).toHaveAttribute("data-zoom-percent", "75");
+
+    // Reset to Pas Layar
+    fireEvent.click(screen.getByRole("button", { name: /^Pas Layar$/i }));
+    expect(zoomBtn).toHaveTextContent("100%");
+  });
 });

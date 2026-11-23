@@ -52,7 +52,7 @@ export function CvPreview({ doc, printOnly = false }: CvPreviewProps) {
       className={`${
         printOnly
           ? "hidden print:block"
-          : "mx-auto min-h-[1123px] w-full max-w-[794px] border border-outline bg-surface p-7 shadow-[var(--shadow-a4)] sm:px-[15mm] sm:py-[14mm]"
+          : "min-h-[1123px] w-[794px] border border-outline bg-surface px-[57px] py-[53px] shadow-[var(--shadow-a4)]"
       } font-harvard text-black`}
     >
       <header className="mb-4 border-b border-black pb-2.5 text-center">

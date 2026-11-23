@@ -308,7 +308,7 @@ function BulletListEditor({
                   className="inline-flex h-5 items-center gap-1 rounded-sm border border-tertiary/40 bg-tertiary/10 px-1.5 text-[10px] font-semibold text-tertiary hover:bg-tertiary/20"
                 >
                   <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">AI</span>
+                  <span>AI</span>
                 </button>
               ) : null}
               {bullets.length > 1 ? (
@@ -470,7 +470,7 @@ export function HarvardInlineSheet({
       data-page-count={pageCount}
       aria-label="Lembaran Editor CV Harvard A4"
       style={{ minHeight: `${containerMinHeight}px` }}
-      className="no-print relative mx-auto w-full max-w-[794px] rounded-none font-harvard text-black"
+      className="no-print relative w-[794px] rounded-none font-harvard text-black"
     >
       {/* Google Docs-style Stacked Physical A4 Paper Sheets Backdrop */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
@@ -478,14 +478,10 @@ export function HarvardInlineSheet({
           <div
             key={`a4-page-${pageIdx}`}
             data-a4-page={pageIdx + 1}
-            style={
-              pageCount === 1
-                ? { top: "0px", bottom: "0px", minHeight: `${A4_PAGE_HEIGHT_PX}px` }
-                : {
-                    top: `${pageIdx * A4_PAGE_STRIDE_PX}px`,
-                    height: `${A4_PAGE_HEIGHT_PX}px`,
-                  }
-            }
+            style={{
+              top: `${pageIdx * A4_PAGE_STRIDE_PX}px`,
+              height: `${A4_PAGE_HEIGHT_PX}px`,
+            }}
             className="absolute right-0 left-0 rounded-none border border-outline bg-surface shadow-[var(--shadow-a4)]"
           >
             {pageCount > 1 ? (
@@ -504,7 +500,7 @@ export function HarvardInlineSheet({
           paddingTop: `${A4_PAGE_MARGIN_Y_PX}px`,
           paddingBottom: `${A4_PAGE_MARGIN_Y_PX}px`,
         }}
-        className="relative z-10 flex flex-col px-5 sm:px-[57px]"
+        className="relative z-10 flex flex-col px-[57px]"
       >
         {/* Classic Centered Pure Harvard Header */}
         <header data-cv-block="true" className="mb-4 border-b border-black pb-2.5 text-center">
@@ -634,7 +630,7 @@ export function HarvardInlineSheet({
                         }
                       />
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Perusahaan pengalaman ${idx + 1}`}
                           value={exp.company}
@@ -659,11 +655,11 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                          className="w-44 text-right text-[11px] leading-snug text-black"
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Posisi pengalaman ${idx + 1}`}
                           value={exp.role}
@@ -688,7 +684,7 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black italic sm:w-40 sm:text-right"
+                          className="w-40 text-right text-[11px] leading-snug text-black italic"
                         />
                       </div>
                     </div>
@@ -773,7 +769,7 @@ export function HarvardInlineSheet({
                         }
                       />
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Nama proyek ${idx + 1}`}
                           value={proj.name}
@@ -798,11 +794,11 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                          className="w-44 text-right text-[11px] leading-snug text-black"
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Peran proyek ${idx + 1}`}
                           value={proj.role}
@@ -827,7 +823,7 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black italic sm:w-40 sm:text-right"
+                          className="w-40 text-right text-[11px] leading-snug text-black italic"
                         />
                       </div>
                     </div>
@@ -920,7 +916,7 @@ export function HarvardInlineSheet({
                         }
                       />
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Institusi pendidikan ${idx + 1}`}
                           value={edu.institution}
@@ -945,11 +941,11 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                          className="w-44 text-right text-[11px] leading-snug text-black"
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <div className="flex flex-wrap items-baseline gap-1">
                           <InlineText
                             label={`Jenjang pendidikan ${idx + 1}`}
@@ -979,7 +975,7 @@ export function HarvardInlineSheet({
                           />
                         </div>
 
-                        <div className="flex items-baseline gap-1 sm:justify-end">
+                        <div className="flex items-baseline justify-end gap-1">
                           <InlineText
                             label={`IPK pendidikan ${idx + 1}`}
                             value={edu.gpa ?? ""}
@@ -991,7 +987,7 @@ export function HarvardInlineSheet({
                                 )
                               )
                             }
-                            className="w-24 text-[11px] leading-snug text-black italic sm:text-right"
+                            className="w-24 text-right text-[11px] leading-snug text-black italic"
                           />
                           <span aria-hidden="true" className="text-[11px] text-secondary">
                             ·
@@ -1007,7 +1003,7 @@ export function HarvardInlineSheet({
                                 )
                               )
                             }
-                            className="w-32 text-[11px] leading-snug text-black italic sm:text-right"
+                            className="w-32 text-right text-[11px] leading-snug text-black italic"
                           />
                         </div>
                       </div>
@@ -1087,7 +1083,7 @@ export function HarvardInlineSheet({
                         }
                       />
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Nama organisasi ${idx + 1}`}
                           value={org.organization}
@@ -1112,11 +1108,11 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                          className="w-44 text-right text-[11px] leading-snug text-black"
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
                         <InlineText
                           label={`Peran organisasi ${idx + 1}`}
                           value={org.role}
@@ -1141,7 +1137,7 @@ export function HarvardInlineSheet({
                               )
                             )
                           }
-                          className="w-full text-[11px] leading-snug text-black italic sm:w-40 sm:text-right"
+                          className="w-40 text-right text-[11px] leading-snug text-black italic"
                         />
                       </div>
                     </div>

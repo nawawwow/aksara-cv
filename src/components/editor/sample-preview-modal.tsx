@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FilePlus2, X } from "lucide-react";
 import { CvPreview } from "@/components/preview";
 import { Button } from "@/components/ui";
 import { SAMPLE_CV_DRAFTS, getSampleCvById } from "@/lib/cv-fixtures";
+import type { CvDocument } from "@/lib/cv-schema";
+import { A4_PAGE_HEIGHT_PX, A4_PAGE_WIDTH_PX } from "./use-a4-pagination";
+import { useCanvasZoom } from "./use-canvas-zoom";
 
 export interface SamplePreviewModalProps {
   sampleId: string | null;
@@ -13,31 +16,56 @@ export interface SamplePreviewModalProps {
   onClose: () => void;
 }
 
-/**
- * Distraction-free read-only A4 preview modal for browsing Indonesian Harvard CV examples
- * before deciding to copy one into the user's drafts.
- */
-export function SamplePreviewModal({
-  sampleId,
+function SamplePreviewDialog({
+  sample,
   onSelectSample,
   onUseAsNewDraft,
   onClose,
-}: SamplePreviewModalProps) {
+}: {
+  sample: CvDocument;
+  onSelectSample: (sampleId: string) => void;
+  onUseAsNewDraft: (sampleId: string) => void;
+  onClose: () => void;
+}) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const sheetMeasureRef = useRef<HTMLDivElement>(null);
+  const [sheetHeight, setSheetHeight] = useState(A4_PAGE_HEIGHT_PX);
+
+  const zoom = useCanvasZoom(stageRef, {
+    paddingPx: 24,
+    enableShortcuts: false,
+  });
+
   useEffect(() => {
-    if (!sampleId) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sampleId, onClose]);
+  }, [onClose]);
 
-  if (!sampleId) return null;
+  useEffect(() => {
+    const el = sheetMeasureRef.current;
+    if (!el || typeof window === "undefined") return;
 
-  const sample = getSampleCvById(sampleId) ?? SAMPLE_CV_DRAFTS[0];
-  if (!sample) return null;
+    const measure = () => {
+      const next = Math.max(A4_PAGE_HEIGHT_PX, Math.round(el.offsetHeight));
+      setSheetHeight((prev) => (prev === next ? prev : next));
+    };
+
+    const rafId = window.requestAnimationFrame(measure);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
+  }, [sample.id]);
 
   const cleanTitle = sample.draftTitle.replace(/^Contoh —\s*/, "");
+  const scaledWidth = Math.round(A4_PAGE_WIDTH_PX * zoom.effectiveZoom);
+  const scaledHeight = Math.round(sheetHeight * zoom.effectiveZoom);
 
   return (
     <div
@@ -107,11 +135,55 @@ export function SamplePreviewModal({
           })}
         </div>
 
-        {/* Scrollable Read-Only Pure Harvard A4 Sheet */}
-        <div className="flex-1 overflow-y-auto px-3 py-5 sm:px-6 sm:py-6">
-          <CvPreview doc={sample} />
+        {/* Scrollable Read-Only Fixed 794px Actual-Fit Pure Harvard A4 Sheet */}
+        <div ref={stageRef} className="flex-1 overflow-auto px-3 py-5 sm:px-6 sm:py-6">
+          <div
+            data-testid="sample-preview-zoom-viewport"
+            data-zoom-percent={zoom.zoomPercent}
+            style={{
+              width: `${scaledWidth}px`,
+              height: `${scaledHeight}px`,
+            }}
+            className="mx-auto"
+          >
+            <div
+              ref={sheetMeasureRef}
+              style={{
+                width: `${A4_PAGE_WIDTH_PX}px`,
+                transform: zoom.effectiveZoom === 1 ? undefined : `scale(${zoom.effectiveZoom})`,
+                transformOrigin: "top left",
+              }}
+            >
+              <CvPreview doc={sample} />
+            </div>
+          </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Distraction-free read-only actual-fit 794px A4 preview modal for browsing Indonesian Harvard CV
+ * examples before deciding to copy one into the user's drafts.
+ */
+export function SamplePreviewModal({
+  sampleId,
+  onSelectSample,
+  onUseAsNewDraft,
+  onClose,
+}: SamplePreviewModalProps) {
+  if (!sampleId) return null;
+
+  const sample = getSampleCvById(sampleId) ?? SAMPLE_CV_DRAFTS[0];
+  if (!sample) return null;
+
+  return (
+    <SamplePreviewDialog
+      sample={sample}
+      onSelectSample={onSelectSample}
+      onUseAsNewDraft={onUseAsNewDraft}
+      onClose={onClose}
+    />
   );
 }

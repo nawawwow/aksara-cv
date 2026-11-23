@@ -41,7 +41,7 @@ export function ErrorToast({ toast, durationMs = 4000, onDismiss }: ErrorToastPr
   if (!toast) return null;
 
   return (
-    <div className="no-print pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4">
+    <div className="no-print pointer-events-none fixed inset-x-0 bottom-16 z-50 flex justify-center px-4 sm:bottom-5">
       <div
         role="alert"
         aria-live="assertive"
