@@ -1,0 +1,1246 @@
+"use client";
+
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from "lucide-react";
+import {
+  getSectionLabels,
+  isSectionVisible,
+  type CvDocument,
+  type CvEducation,
+  type CvExperience,
+  type CvLocale,
+  type CvOrganization,
+  type CvProject,
+} from "@/lib/cv-schema";
+import { InlineText, InlineTextarea } from "./inline-fields";
+import type { AiRewriteTarget } from "./types";
+import {
+  A4_PAGE_HEIGHT_PX,
+  A4_PAGE_MARGIN_Y_PX,
+  A4_PAGE_STRIDE_PX,
+  useA4Pagination,
+} from "./use-a4-pagination";
+
+interface HarvardPlaceholders {
+  fullName: string;
+  headline: string;
+  location: string;
+  phone: string;
+  email: string;
+  linkedin: string;
+  portfolio: string;
+  summary: string;
+  company: string;
+  role: string;
+  period: string;
+  expBullet: string;
+  projectName: string;
+  projectContext: string;
+  projectRole: string;
+  projectBullet: string;
+  institution: string;
+  degree: string;
+  fieldOfStudy: string;
+  gpa: string;
+  eduHighlight: string;
+  organization: string;
+  orgRole: string;
+  orgBullet: string;
+  skills: string;
+  certification: string;
+  addEntry: string;
+  addBullet: string;
+}
+
+const PLACEHOLDERS: Record<CvLocale, HarvardPlaceholders> = {
+  id: {
+    fullName: "NAMA LENGKAP ANDA",
+    headline:
+      "Jabatan Target · Keahlian Utama (mis. Software Engineer · React, TypeScript & Node.js)",
+    location: "Jakarta, Indonesia",
+    phone: "+62 812-3456-7890",
+    email: "email@domain.com",
+    linkedin: "linkedin.com/in/username",
+    portfolio: "portofolio.id",
+    summary:
+      "Tulis 2–3 kalimat ringkasan profil Anda: peran inti, pengalaman utama, keahlian kunci, dan dampak nyata yang Anda berikan.",
+    company: "Nama Perusahaan / Instansi",
+    role: "Posisi / Jabatan",
+    period: "Jan 2024 – Sekarang",
+    expBullet:
+      "Awali kata kerja aktif + hasil terukur (mis. Meningkatkan performa halaman checkout sebesar 35% dengan optimasi React).",
+    projectName: "Nama Proyek Unggulan",
+    projectContext: "Proyek Pribadi / Capstone",
+    projectRole: "Peran (mis. Full-Stack Engineer)",
+    projectBullet:
+      "Jelaskan masalah yang diselesaikan, hasil/dampak utama, dan teknologi inti yang dipakai.",
+    institution: "Nama Universitas / Institusi",
+    degree: "S1",
+    fieldOfStudy: "Teknik Informatika",
+    gpa: "IPK 3.75/4.00",
+    eduHighlight: "Prestasi akademik, beasiswa, atau mata kuliah relevan (opsional)",
+    organization: "Nama Organisasi / Komunitas",
+    orgRole: "Jabatan (mis. Ketua Umum)",
+    orgBullet:
+      "Ceritakan skala kepemimpinan dan dampak terukur (mis. Memimpin 30 anggota menyelenggarakan 12 program kerja).",
+    skills:
+      "Ketik daftar keahlian dipisah koma (mis. TypeScript, React, Next.js, Node.js, PostgreSQL, Tailwind CSS, Git)",
+    certification: "Nama Sertifikasi — Lembaga Penerbit (Tahun)",
+    addEntry: "Tambah",
+    addBullet: "Poin",
+  },
+  en: {
+    fullName: "YOUR FULL NAME",
+    headline: "Target Role · Core Stack (e.g. Software Engineer · React, TypeScript & Node.js)",
+    location: "Jakarta, Indonesia",
+    phone: "+62 812-3456-7890",
+    email: "you@domain.com",
+    linkedin: "linkedin.com/in/username",
+    portfolio: "yourportfolio.dev",
+    summary:
+      "Write 2–3 concise sentences highlighting your role, years of experience, core technical strengths, and measurable impact.",
+    company: "Company Name",
+    role: "Job Title",
+    period: "Jan 2024 – Present",
+    expBullet:
+      "Start with a strong action verb + measurable outcome (e.g. Reduced checkout load time by 35% through React code-splitting).",
+    projectName: "Flagship Project Name",
+    projectContext: "Personal Project / Capstone",
+    projectRole: "Role (e.g. Solo Full-Stack Engineer)",
+    projectBullet: "Highlight the problem solved, concrete outcome, and core technologies used.",
+    institution: "University / Institution Name",
+    degree: "B.Sc.",
+    fieldOfStudy: "Computer Science",
+    gpa: "GPA 3.75/4.00",
+    eduHighlight: "Academic honors, scholarships, or relevant coursework (optional)",
+    organization: "Organization / Student Body",
+    orgRole: "Leadership Role (e.g. President)",
+    orgBullet:
+      "Describe leadership scope and measurable impact (e.g. Led 30 officers across 6 divisions delivering 12 programs).",
+    skills:
+      "Type comma-separated skills (e.g. TypeScript, React, Next.js, Node.js, PostgreSQL, Tailwind CSS, Git)",
+    certification: "Certification Title — Issuing Organization (Year)",
+    addEntry: "Add",
+    addBullet: "Bullet",
+  },
+};
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function moveItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (toIndex < 0 || toIndex >= list.length) return list;
+  const copy = [...list];
+  const [moved] = copy.splice(fromIndex, 1);
+  if (moved !== undefined) {
+    copy.splice(toIndex, 0, moved);
+  }
+  return copy;
+}
+
+function HarvardSectionHeader({
+  title,
+  onAdd,
+  addLabel,
+}: {
+  title: string;
+  onAdd?: () => void;
+  addLabel?: string;
+}) {
+  return (
+    <div
+      data-cv-block="true"
+      data-keep-with-next="true"
+      className="group/sec relative mb-1.5 border-b border-black pb-0.5"
+    >
+      <h2 className="text-[12px] font-bold tracking-[0.09em] text-black uppercase">{title}</h2>
+      {onAdd ? (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="no-print absolute right-0 bottom-0.5 inline-flex items-center gap-1 rounded-sm bg-surface/95 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-tertiary opacity-75 transition-opacity hover:bg-tertiary/10 hover:opacity-100 focus-visible:opacity-100"
+        >
+          <Plus className="h-3 w-3" aria-hidden="true" />
+          <span>{addLabel ?? "Tambah"}</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Zero-height floating entry action bar anchored above the top-right edge of each list entry.
+ * Consumes 0px in normal document flow so the live A4 layout matches the exported PDF 1:1.
+ */
+function EntryControls({
+  index,
+  total,
+  label,
+  addBulletLabel,
+  onAddBullet,
+  onMoveUp,
+  onMoveDown,
+  onDelete,
+}: {
+  index: number;
+  total: number;
+  label: string;
+  addBulletLabel: string;
+  onAddBullet: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="no-print pointer-events-none absolute -top-6 right-0 z-20 flex items-center gap-0.5 pb-1 font-sans opacity-0 transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100">
+      <div className="flex items-center gap-0.5 rounded-sm border border-outline bg-surface p-0.5 shadow-sm">
+        <button
+          type="button"
+          onClick={onAddBullet}
+          aria-label={`Tambah poin pada ${label}`}
+          className="inline-flex h-5 items-center gap-0.5 rounded-sm px-1.5 text-[10.5px] font-semibold text-tertiary hover:bg-tertiary/10"
+        >
+          <Plus className="h-3 w-3" aria-hidden="true" />
+          <span>{addBulletLabel}</span>
+        </button>
+        <span className="h-3.5 w-px bg-outline" aria-hidden="true" />
+        <button
+          type="button"
+          disabled={index === 0}
+          onClick={onMoveUp}
+          aria-label={`Naikkan ${label}`}
+          className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:opacity-35"
+        >
+          <ArrowUp className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          disabled={index === total - 1}
+          onClick={onMoveDown}
+          aria-label={`Turunkan ${label}`}
+          className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:opacity-35"
+        >
+          <ArrowDown className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label={`Hapus ${label}`}
+          className="inline-flex h-5 items-center gap-0.5 rounded-sm px-1.5 text-[10.5px] font-medium text-error hover:bg-error/10"
+        >
+          <Trash2 className="h-3 w-3" aria-hidden="true" />
+          <span>Hapus</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Print-parity bullet editor: zero in-flow buttons below the list.
+ * Supports Enter to add a new bullet, Backspace on empty bullet to delete,
+ * and floating overlay AI / delete micro-buttons on hover or focus.
+ */
+function BulletListEditor({
+  bullets,
+  placeholder,
+  ariaPrefix,
+  aiEnabled,
+  onChange,
+  onRequestAi,
+}: {
+  bullets: string[];
+  placeholder: string;
+  ariaPrefix: string;
+  aiEnabled?: boolean;
+  onChange: (next: string[]) => void;
+  onRequestAi?: (bulletIndex: number, rawText: string) => void;
+}) {
+  const inputRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, bIdx: number) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      const next = [...bullets];
+      next.splice(bIdx + 1, 0, "");
+      onChange(next);
+      window.requestAnimationFrame(() => {
+        inputRefs.current[bIdx + 1]?.focus();
+      });
+      return;
+    }
+
+    if (event.key === "Backspace" && bullets[bIdx] === "" && bullets.length > 1) {
+      event.preventDefault();
+      const next = bullets.filter((_, idx) => idx !== bIdx);
+      onChange(next);
+      const focusIdx = Math.max(0, bIdx - 1);
+      window.requestAnimationFrame(() => {
+        inputRefs.current[focusIdx]?.focus();
+      });
+    }
+  };
+
+  return (
+    <ul className="mt-1 ml-4 list-disc space-y-0.5 text-[11.5px] leading-[1.45] text-black">
+      {bullets.map((bullet, bIdx) => (
+        <li key={`bullet-${bIdx}`} data-cv-block="true" className="group/bullet">
+          <div className="relative">
+            <InlineTextarea
+              textareaRef={(el) => {
+                inputRefs.current[bIdx] = el;
+              }}
+              label={`${ariaPrefix} poin ${bIdx + 1}`}
+              value={bullet}
+              placeholder={placeholder}
+              onKeyDown={(e) => handleKeyDown(e, bIdx)}
+              onChange={(val) => onChange(bullets.map((item, idx) => (idx === bIdx ? val : item)))}
+              className="text-[11.5px] leading-[1.45] text-black"
+            />
+            <div className="no-print pointer-events-none absolute top-0 right-0 z-20 flex items-center gap-0.5 rounded-sm bg-surface/95 pl-1 font-sans opacity-0 shadow-xs transition-opacity group-focus-within/bullet:pointer-events-auto group-focus-within/bullet:opacity-100 group-hover/bullet:pointer-events-auto group-hover/bullet:opacity-100">
+              {aiEnabled && onRequestAi && bullet.trim().length >= 6 ? (
+                <button
+                  type="button"
+                  onClick={() => onRequestAi(bIdx, bullet)}
+                  aria-label={`Bantu AI perbaiki ${ariaPrefix} poin ${bIdx + 1}`}
+                  title="Sempurnakan kalimat dengan AI"
+                  className="inline-flex h-5 items-center gap-1 rounded-sm border border-tertiary/40 bg-tertiary/10 px-1.5 text-[10px] font-semibold text-tertiary hover:bg-tertiary/20"
+                >
+                  <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">AI</span>
+                </button>
+              ) : null}
+              {bullets.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => onChange(bullets.filter((_, idx) => idx !== bIdx))}
+                  aria-label={`Hapus ${ariaPrefix} poin ${bIdx + 1}`}
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-sm text-secondary hover:bg-error/10 hover:text-error"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ContactInlineInput({
+  value,
+  onChange,
+  placeholder,
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  label: string;
+}) {
+  const charLen = Math.min(Math.max((value || placeholder).length + 3, 12), 38);
+  return (
+    <InlineText
+      label={label}
+      value={value}
+      onChange={onChange}
+      placeholder={placeholder}
+      style={{ width: `${charLen}ch`, maxWidth: "100%" }}
+      className="text-center text-[11px] leading-snug text-black"
+    />
+  );
+}
+
+export interface HarvardInlineSheetProps {
+  doc: CvDocument;
+  aiEnabled: boolean;
+  onUpdate: (patch: Partial<CvDocument>) => void;
+  onRequestAiRewrite: (target: AiRewriteTarget) => void;
+  onPageCountChange?: (pageCount: number) => void;
+}
+
+/**
+ * Direct Google Docs-style inline WYSIWYG multi-page A4 Pure Harvard CV canvas.
+ * Floating controls consume 0px in normal flow so live pages match the exported PDF 1:1.
+ */
+export function HarvardInlineSheet({
+  doc,
+  aiEnabled,
+  onUpdate,
+  onRequestAiRewrite,
+  onPageCountChange,
+}: HarvardInlineSheetProps) {
+  const labels = getSectionLabels(doc.cvLocale);
+  const ph = PLACEHOLDERS[doc.cvLocale];
+  const flowRef = useRef<HTMLDivElement>(null);
+  const certRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+  // Controlled comma-separated skills text so trailing commas/spaces remain natural while typing
+  const serializedSkills = doc.skills.join(", ");
+  const currentSourceKey = `${doc.id}::${serializedSkills}`;
+  const [skillsDraft, setSkillsDraft] = useState<{
+    sourceKey: string;
+    text: string;
+  }>(() => ({
+    sourceKey: currentSourceKey,
+    text: serializedSkills,
+  }));
+
+  const normalizedDraft = skillsDraft.text
+    .split(/[,•\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(", ");
+  const skillsText =
+    skillsDraft.sourceKey === currentSourceKey ||
+    (skillsDraft.sourceKey.startsWith(`${doc.id}::`) && normalizedDraft === serializedSkills)
+      ? skillsDraft.text
+      : serializedSkills;
+
+  const handleSkillsChange = (raw: string) => {
+    const parsed = raw
+      .split(/[,•\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 40);
+    setSkillsDraft({
+      sourceKey: `${doc.id}::${parsed.join(", ")}`,
+      text: raw,
+    });
+    onUpdate({ skills: parsed });
+  };
+
+  const paginationDepsKey = [
+    doc.id,
+    doc.updatedAt,
+    doc.cvLocale,
+    (doc.hiddenSections ?? []).join(","),
+    skillsText.length,
+  ].join("|");
+
+  const { pageCount, containerMinHeight } = useA4Pagination(
+    flowRef,
+    paginationDepsKey,
+    onPageCountChange
+  );
+
+  const updateContact = (patch: Partial<CvDocument["contact"]>) => {
+    onUpdate({ contact: { ...doc.contact, ...patch } });
+  };
+
+  const updateExperiences = (experiences: CvExperience[]) => onUpdate({ experiences });
+  const updateProjects = (projects: CvProject[]) => onUpdate({ projects });
+  const updateEducations = (educations: CvEducation[]) => onUpdate({ educations });
+  const updateOrganizations = (organizations: CvOrganization[]) => onUpdate({ organizations });
+
+  const renderSection = (visible: boolean, content: ReactNode) => (visible ? content : null);
+
+  const certificationsList = doc.certifications.length > 0 ? doc.certifications : [""];
+
+  const handleCertKeyDown = (event: KeyboardEvent<HTMLInputElement>, idx: number) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      const next = [...certificationsList];
+      next.splice(idx + 1, 0, "");
+      onUpdate({ certifications: next });
+      window.requestAnimationFrame(() => {
+        certRefs.current[idx + 1]?.focus();
+      });
+    } else if (
+      event.key === "Backspace" &&
+      certificationsList[idx] === "" &&
+      certificationsList.length > 1
+    ) {
+      event.preventDefault();
+      const next = certificationsList.filter((_, i) => i !== idx);
+      onUpdate({ certifications: next });
+      window.requestAnimationFrame(() => {
+        certRefs.current[Math.max(0, idx - 1)]?.focus();
+      });
+    }
+  };
+
+  return (
+    <div
+      id="aksara-a4-editor-sheet"
+      data-page-count={pageCount}
+      aria-label="Lembaran Editor CV Harvard A4"
+      style={{ minHeight: `${containerMinHeight}px` }}
+      className="no-print relative mx-auto w-full max-w-[794px] rounded-none font-harvard text-black"
+    >
+      {/* Google Docs-style Stacked Physical A4 Paper Sheets Backdrop */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+        {Array.from({ length: pageCount }).map((_, pageIdx) => (
+          <div
+            key={`a4-page-${pageIdx}`}
+            data-a4-page={pageIdx + 1}
+            style={
+              pageCount === 1
+                ? { top: "0px", bottom: "0px", minHeight: `${A4_PAGE_HEIGHT_PX}px` }
+                : {
+                    top: `${pageIdx * A4_PAGE_STRIDE_PX}px`,
+                    height: `${A4_PAGE_HEIGHT_PX}px`,
+                  }
+            }
+            className="absolute right-0 left-0 rounded-none border border-outline bg-surface shadow-[var(--shadow-a4)]"
+          >
+            {pageCount > 1 ? (
+              <span className="absolute right-3 bottom-2 font-sans text-[10px] font-medium text-secondary/70 select-none">
+                Halaman {pageIdx + 1} / {pageCount}
+              </span>
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      {/* Live Inline Document Flow Overlaid on the Physical A4 Sheets */}
+      <div
+        ref={flowRef}
+        style={{
+          paddingTop: `${A4_PAGE_MARGIN_Y_PX}px`,
+          paddingBottom: `${A4_PAGE_MARGIN_Y_PX}px`,
+        }}
+        className="relative z-10 flex flex-col px-5 sm:px-[57px]"
+      >
+        {/* Classic Centered Pure Harvard Header */}
+        <header data-cv-block="true" className="mb-4 border-b border-black pb-2.5 text-center">
+          <InlineText
+            label="Nama Lengkap"
+            value={doc.fullName}
+            onChange={(fullName) => onUpdate({ fullName })}
+            placeholder={ph.fullName}
+            className="w-full text-center text-[25px] leading-tight font-bold tracking-[0.06em] text-black uppercase"
+          />
+
+          <InlineText
+            label="Headline atau Jabatan Target"
+            value={doc.headline}
+            onChange={(headline) => onUpdate({ headline })}
+            placeholder={ph.headline}
+            className="mt-0.5 w-full text-center text-[12.5px] leading-snug text-black italic"
+          />
+
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] leading-snug text-black">
+            <ContactInlineInput
+              label="Lokasi"
+              value={doc.contact.location}
+              onChange={(location) => updateContact({ location })}
+              placeholder={ph.location}
+            />
+            <span aria-hidden="true">·</span>
+            <ContactInlineInput
+              label="Nomor Telepon"
+              value={doc.contact.phone}
+              onChange={(phone) => updateContact({ phone })}
+              placeholder={ph.phone}
+            />
+            <span aria-hidden="true">·</span>
+            <ContactInlineInput
+              label="Email"
+              value={doc.contact.email}
+              onChange={(email) => updateContact({ email })}
+              placeholder={ph.email}
+            />
+            <span aria-hidden="true">·</span>
+            <ContactInlineInput
+              label="Tautan LinkedIn"
+              value={doc.contact.linkedin ?? ""}
+              onChange={(linkedin) => updateContact({ linkedin })}
+              placeholder={ph.linkedin}
+            />
+            <span aria-hidden="true">·</span>
+            <ContactInlineInput
+              label="Tautan Portofolio"
+              value={doc.contact.portfolio ?? ""}
+              onChange={(portfolio) => updateContact({ portfolio })}
+              placeholder={ph.portfolio}
+            />
+          </div>
+        </header>
+
+        <div className="flex flex-col gap-3.5 text-[11.5px] leading-[1.45] text-black">
+          {/* 1. Professional Summary */}
+          {renderSection(
+            isSectionVisible(doc, "summary"),
+            <section aria-label={labels.summary} className="flex flex-col">
+              <HarvardSectionHeader title={labels.summary} />
+              <div data-cv-block="true">
+                <InlineTextarea
+                  label={labels.summary}
+                  value={doc.summary}
+                  onChange={(summary) => onUpdate({ summary })}
+                  placeholder={ph.summary}
+                  rows={1}
+                  className="text-[11.5px] leading-[1.45] text-black"
+                />
+              </div>
+            </section>
+          )}
+
+          {/* 2. Work Experience */}
+          {renderSection(
+            isSectionVisible(doc, "experiences"),
+            <section aria-label={labels.experiences} className="flex flex-col">
+              <HarvardSectionHeader
+                title={labels.experiences}
+                addLabel={ph.addEntry}
+                onAdd={() =>
+                  updateExperiences([
+                    ...doc.experiences,
+                    {
+                      id: makeId("exp"),
+                      company: "",
+                      location: "",
+                      role: "",
+                      period: "",
+                      highlights: [""],
+                    },
+                  ])
+                }
+              />
+
+              <div className="flex flex-col gap-3">
+                {doc.experiences.map((exp, idx) => (
+                  <article
+                    key={exp.id}
+                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                  >
+                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                      <EntryControls
+                        index={idx}
+                        total={doc.experiences.length}
+                        label={`pengalaman ${idx + 1}`}
+                        addBulletLabel={ph.addBullet}
+                        onAddBullet={() =>
+                          updateExperiences(
+                            doc.experiences.map((item) =>
+                              item.id === exp.id
+                                ? { ...item, highlights: [...item.highlights, ""] }
+                                : item
+                            )
+                          )
+                        }
+                        onMoveUp={() => updateExperiences(moveItem(doc.experiences, idx, idx - 1))}
+                        onMoveDown={() =>
+                          updateExperiences(moveItem(doc.experiences, idx, idx + 1))
+                        }
+                        onDelete={() =>
+                          updateExperiences(doc.experiences.filter((item) => item.id !== exp.id))
+                        }
+                      />
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Perusahaan pengalaman ${idx + 1}`}
+                          value={exp.company}
+                          placeholder={ph.company}
+                          onChange={(company) =>
+                            updateExperiences(
+                              doc.experiences.map((item) =>
+                                item.id === exp.id ? { ...item, company } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[12px] leading-snug font-bold text-black"
+                        />
+                        <InlineText
+                          label={`Lokasi pengalaman ${idx + 1}`}
+                          value={exp.location ?? ""}
+                          placeholder={ph.location}
+                          onChange={(location) =>
+                            updateExperiences(
+                              doc.experiences.map((item) =>
+                                item.id === exp.id ? { ...item, location } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Posisi pengalaman ${idx + 1}`}
+                          value={exp.role}
+                          placeholder={ph.role}
+                          onChange={(role) =>
+                            updateExperiences(
+                              doc.experiences.map((item) =>
+                                item.id === exp.id ? { ...item, role } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
+                        />
+                        <InlineText
+                          label={`Periode pengalaman ${idx + 1}`}
+                          value={exp.period}
+                          placeholder={ph.period}
+                          onChange={(period) =>
+                            updateExperiences(
+                              doc.experiences.map((item) =>
+                                item.id === exp.id ? { ...item, period } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black italic sm:w-40 sm:text-right"
+                        />
+                      </div>
+                    </div>
+
+                    <BulletListEditor
+                      bullets={exp.highlights}
+                      placeholder={ph.expBullet}
+                      ariaPrefix={`Pengalaman ${idx + 1}`}
+                      aiEnabled={aiEnabled}
+                      onChange={(highlights) =>
+                        updateExperiences(
+                          doc.experiences.map((item) =>
+                            item.id === exp.id ? { ...item, highlights } : item
+                          )
+                        )
+                      }
+                      onRequestAi={(bulletIndex, rawText) =>
+                        onRequestAiRewrite({
+                          section: "experiences",
+                          itemId: exp.id,
+                          bulletIndex,
+                          role: exp.role || doc.headline || "Kandidat",
+                          rawText,
+                        })
+                      }
+                    />
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 3. Projects */}
+          {renderSection(
+            isSectionVisible(doc, "projects"),
+            <section aria-label={labels.projects} className="flex flex-col">
+              <HarvardSectionHeader
+                title={labels.projects}
+                addLabel={ph.addEntry}
+                onAdd={() =>
+                  updateProjects([
+                    ...(doc.projects ?? []),
+                    {
+                      id: makeId("proj"),
+                      name: "",
+                      role: "",
+                      context: "",
+                      period: "",
+                      highlights: [""],
+                    },
+                  ])
+                }
+              />
+
+              <div className="flex flex-col gap-3">
+                {(doc.projects ?? []).map((proj, idx) => (
+                  <article
+                    key={proj.id}
+                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                  >
+                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                      <EntryControls
+                        index={idx}
+                        total={(doc.projects ?? []).length}
+                        label={`proyek ${idx + 1}`}
+                        addBulletLabel={ph.addBullet}
+                        onAddBullet={() =>
+                          updateProjects(
+                            (doc.projects ?? []).map((item) =>
+                              item.id === proj.id
+                                ? { ...item, highlights: [...item.highlights, ""] }
+                                : item
+                            )
+                          )
+                        }
+                        onMoveUp={() => updateProjects(moveItem(doc.projects ?? [], idx, idx - 1))}
+                        onMoveDown={() =>
+                          updateProjects(moveItem(doc.projects ?? [], idx, idx + 1))
+                        }
+                        onDelete={() =>
+                          updateProjects((doc.projects ?? []).filter((item) => item.id !== proj.id))
+                        }
+                      />
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Nama proyek ${idx + 1}`}
+                          value={proj.name}
+                          placeholder={ph.projectName}
+                          onChange={(name) =>
+                            updateProjects(
+                              (doc.projects ?? []).map((item) =>
+                                item.id === proj.id ? { ...item, name } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[12px] leading-snug font-bold text-black"
+                        />
+                        <InlineText
+                          label={`Konteks proyek ${idx + 1}`}
+                          value={proj.context ?? ""}
+                          placeholder={ph.projectContext}
+                          onChange={(context) =>
+                            updateProjects(
+                              (doc.projects ?? []).map((item) =>
+                                item.id === proj.id ? { ...item, context } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Peran proyek ${idx + 1}`}
+                          value={proj.role}
+                          placeholder={ph.projectRole}
+                          onChange={(role) =>
+                            updateProjects(
+                              (doc.projects ?? []).map((item) =>
+                                item.id === proj.id ? { ...item, role } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
+                        />
+                        <InlineText
+                          label={`Periode proyek ${idx + 1}`}
+                          value={proj.period}
+                          placeholder={ph.period}
+                          onChange={(period) =>
+                            updateProjects(
+                              (doc.projects ?? []).map((item) =>
+                                item.id === proj.id ? { ...item, period } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black italic sm:w-40 sm:text-right"
+                        />
+                      </div>
+                    </div>
+
+                    <BulletListEditor
+                      bullets={proj.highlights}
+                      placeholder={ph.projectBullet}
+                      ariaPrefix={`Proyek ${idx + 1}`}
+                      aiEnabled={aiEnabled}
+                      onChange={(highlights) =>
+                        updateProjects(
+                          (doc.projects ?? []).map((item) =>
+                            item.id === proj.id ? { ...item, highlights } : item
+                          )
+                        )
+                      }
+                      onRequestAi={(bulletIndex, rawText) =>
+                        onRequestAiRewrite({
+                          section: "projects",
+                          itemId: proj.id,
+                          bulletIndex,
+                          role: proj.role || proj.name || "Project Engineer",
+                          rawText,
+                        })
+                      }
+                    />
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 4. Education */}
+          {renderSection(
+            isSectionVisible(doc, "educations"),
+            <section aria-label={labels.educations} className="flex flex-col">
+              <HarvardSectionHeader
+                title={labels.educations}
+                addLabel={ph.addEntry}
+                onAdd={() =>
+                  updateEducations([
+                    ...doc.educations,
+                    {
+                      id: makeId("edu"),
+                      institution: "",
+                      degree: "",
+                      fieldOfStudy: "",
+                      location: "",
+                      period: "",
+                      gpa: "",
+                      highlights: [""],
+                    },
+                  ])
+                }
+              />
+
+              <div className="flex flex-col gap-2.5">
+                {doc.educations.map((edu, idx) => (
+                  <article
+                    key={edu.id}
+                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                  >
+                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                      <EntryControls
+                        index={idx}
+                        total={doc.educations.length}
+                        label={`pendidikan ${idx + 1}`}
+                        addBulletLabel={ph.addBullet}
+                        onAddBullet={() =>
+                          updateEducations(
+                            doc.educations.map((item) =>
+                              item.id === edu.id
+                                ? {
+                                    ...item,
+                                    highlights: [
+                                      ...(item.highlights && item.highlights.length > 0
+                                        ? item.highlights
+                                        : [""]),
+                                      "",
+                                    ],
+                                  }
+                                : item
+                            )
+                          )
+                        }
+                        onMoveUp={() => updateEducations(moveItem(doc.educations, idx, idx - 1))}
+                        onMoveDown={() => updateEducations(moveItem(doc.educations, idx, idx + 1))}
+                        onDelete={() =>
+                          updateEducations(doc.educations.filter((item) => item.id !== edu.id))
+                        }
+                      />
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Institusi pendidikan ${idx + 1}`}
+                          value={edu.institution}
+                          placeholder={ph.institution}
+                          onChange={(institution) =>
+                            updateEducations(
+                              doc.educations.map((item) =>
+                                item.id === edu.id ? { ...item, institution } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[12px] leading-snug font-bold text-black"
+                        />
+                        <InlineText
+                          label={`Lokasi pendidikan ${idx + 1}`}
+                          value={edu.location ?? ""}
+                          placeholder={ph.location}
+                          onChange={(location) =>
+                            updateEducations(
+                              doc.educations.map((item) =>
+                                item.id === edu.id ? { ...item, location } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <div className="flex flex-wrap items-baseline gap-1">
+                          <InlineText
+                            label={`Jenjang pendidikan ${idx + 1}`}
+                            value={edu.degree}
+                            placeholder={ph.degree}
+                            onChange={(degree) =>
+                              updateEducations(
+                                doc.educations.map((item) =>
+                                  item.id === edu.id ? { ...item, degree } : item
+                                )
+                              )
+                            }
+                            className="w-16 text-[11.5px] leading-snug font-semibold text-black italic"
+                          />
+                          <InlineText
+                            label={`Jurusan pendidikan ${idx + 1}`}
+                            value={edu.fieldOfStudy ?? ""}
+                            placeholder={ph.fieldOfStudy}
+                            onChange={(fieldOfStudy) =>
+                              updateEducations(
+                                doc.educations.map((item) =>
+                                  item.id === edu.id ? { ...item, fieldOfStudy } : item
+                                )
+                              )
+                            }
+                            className="min-w-[160px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
+                          />
+                        </div>
+
+                        <div className="flex items-baseline gap-1 sm:justify-end">
+                          <InlineText
+                            label={`IPK pendidikan ${idx + 1}`}
+                            value={edu.gpa ?? ""}
+                            placeholder={ph.gpa}
+                            onChange={(gpa) =>
+                              updateEducations(
+                                doc.educations.map((item) =>
+                                  item.id === edu.id ? { ...item, gpa } : item
+                                )
+                              )
+                            }
+                            className="w-24 text-[11px] leading-snug text-black italic sm:text-right"
+                          />
+                          <span aria-hidden="true" className="text-[11px] text-secondary">
+                            ·
+                          </span>
+                          <InlineText
+                            label={`Periode pendidikan ${idx + 1}`}
+                            value={edu.period}
+                            placeholder={ph.period}
+                            onChange={(period) =>
+                              updateEducations(
+                                doc.educations.map((item) =>
+                                  item.id === edu.id ? { ...item, period } : item
+                                )
+                              )
+                            }
+                            className="w-32 text-[11px] leading-snug text-black italic sm:text-right"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <BulletListEditor
+                      bullets={edu.highlights && edu.highlights.length > 0 ? edu.highlights : [""]}
+                      placeholder={ph.eduHighlight}
+                      ariaPrefix={`Pendidikan ${idx + 1}`}
+                      onChange={(highlights) =>
+                        updateEducations(
+                          doc.educations.map((item) =>
+                            item.id === edu.id ? { ...item, highlights } : item
+                          )
+                        )
+                      }
+                    />
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 5. Leadership & Organizations */}
+          {renderSection(
+            isSectionVisible(doc, "organizations"),
+            <section aria-label={labels.organizations} className="flex flex-col">
+              <HarvardSectionHeader
+                title={labels.organizations}
+                addLabel={ph.addEntry}
+                onAdd={() =>
+                  updateOrganizations([
+                    ...doc.organizations,
+                    {
+                      id: makeId("org"),
+                      organization: "",
+                      location: "",
+                      role: "",
+                      period: "",
+                      highlights: [""],
+                    },
+                  ])
+                }
+              />
+
+              <div className="flex flex-col gap-3">
+                {doc.organizations.map((org, idx) => (
+                  <article
+                    key={org.id}
+                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                  >
+                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                      <EntryControls
+                        index={idx}
+                        total={doc.organizations.length}
+                        label={`organisasi ${idx + 1}`}
+                        addBulletLabel={ph.addBullet}
+                        onAddBullet={() =>
+                          updateOrganizations(
+                            doc.organizations.map((item) =>
+                              item.id === org.id
+                                ? { ...item, highlights: [...item.highlights, ""] }
+                                : item
+                            )
+                          )
+                        }
+                        onMoveUp={() =>
+                          updateOrganizations(moveItem(doc.organizations, idx, idx - 1))
+                        }
+                        onMoveDown={() =>
+                          updateOrganizations(moveItem(doc.organizations, idx, idx + 1))
+                        }
+                        onDelete={() =>
+                          updateOrganizations(
+                            doc.organizations.filter((item) => item.id !== org.id)
+                          )
+                        }
+                      />
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Nama organisasi ${idx + 1}`}
+                          value={org.organization}
+                          placeholder={ph.organization}
+                          onChange={(organization) =>
+                            updateOrganizations(
+                              doc.organizations.map((item) =>
+                                item.id === org.id ? { ...item, organization } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[12px] leading-snug font-bold text-black"
+                        />
+                        <InlineText
+                          label={`Lokasi organisasi ${idx + 1}`}
+                          value={org.location ?? ""}
+                          placeholder={ph.location}
+                          onChange={(location) =>
+                            updateOrganizations(
+                              doc.organizations.map((item) =>
+                                item.id === org.id ? { ...item, location } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black sm:w-44 sm:text-right"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-x-2 sm:grid-cols-[1fr_auto] sm:items-baseline">
+                        <InlineText
+                          label={`Peran organisasi ${idx + 1}`}
+                          value={org.role}
+                          placeholder={ph.orgRole}
+                          onChange={(role) =>
+                            updateOrganizations(
+                              doc.organizations.map((item) =>
+                                item.id === org.id ? { ...item, role } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
+                        />
+                        <InlineText
+                          label={`Periode organisasi ${idx + 1}`}
+                          value={org.period}
+                          placeholder={ph.period}
+                          onChange={(period) =>
+                            updateOrganizations(
+                              doc.organizations.map((item) =>
+                                item.id === org.id ? { ...item, period } : item
+                              )
+                            )
+                          }
+                          className="w-full text-[11px] leading-snug text-black italic sm:w-40 sm:text-right"
+                        />
+                      </div>
+                    </div>
+
+                    <BulletListEditor
+                      bullets={org.highlights}
+                      placeholder={ph.orgBullet}
+                      ariaPrefix={`Organisasi ${idx + 1}`}
+                      aiEnabled={aiEnabled}
+                      onChange={(highlights) =>
+                        updateOrganizations(
+                          doc.organizations.map((item) =>
+                            item.id === org.id ? { ...item, highlights } : item
+                          )
+                        )
+                      }
+                      onRequestAi={(bulletIndex, rawText) =>
+                        onRequestAiRewrite({
+                          section: "organizations",
+                          itemId: org.id,
+                          bulletIndex,
+                          role: org.role || org.organization || "Pengurus Organisasi",
+                          rawText,
+                        })
+                      }
+                    />
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 6. Skills (Plain-Text Harvard Comma-Separated) */}
+          {renderSection(
+            isSectionVisible(doc, "skills"),
+            <section aria-label={labels.skills} className="flex flex-col">
+              <HarvardSectionHeader title={labels.skills} />
+              <div data-cv-block="true">
+                <InlineTextarea
+                  label={labels.skills}
+                  value={skillsText}
+                  onChange={handleSkillsChange}
+                  placeholder={ph.skills}
+                  rows={1}
+                  className="text-[11.5px] leading-[1.45] text-black"
+                />
+              </div>
+            </section>
+          )}
+
+          {/* 7. Certifications */}
+          {renderSection(
+            isSectionVisible(doc, "certifications"),
+            <section aria-label={labels.certifications} className="flex flex-col">
+              <HarvardSectionHeader
+                title={labels.certifications}
+                addLabel={ph.addEntry}
+                onAdd={() => onUpdate({ certifications: [...doc.certifications, ""] })}
+              />
+              <ul className="ml-4 list-disc space-y-0.5 text-[11.5px] leading-[1.45] text-black">
+                {certificationsList.map((cert, idx) => (
+                  <li key={`cert-${idx}`} data-cv-block="true" className="group/cert">
+                    <div className="relative">
+                      <InlineText
+                        inputRef={(el) => {
+                          certRefs.current[idx] = el;
+                        }}
+                        label={`Sertifikasi ${idx + 1}`}
+                        value={cert}
+                        placeholder={ph.certification}
+                        onKeyDown={(e) => handleCertKeyDown(e, idx)}
+                        onChange={(val) => {
+                          onUpdate({
+                            certifications: certificationsList.map((item, i) =>
+                              i === idx ? val : item
+                            ),
+                          });
+                        }}
+                        className="w-full text-[11.5px] leading-[1.45] text-black"
+                      />
+                      {doc.certifications.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdate({
+                              certifications: doc.certifications.filter((_, i) => i !== idx),
+                            })
+                          }
+                          aria-label={`Hapus sertifikasi ${idx + 1}`}
+                          className="no-print pointer-events-none absolute top-0 right-0 z-20 inline-flex h-5 w-5 items-center justify-center rounded-sm bg-surface/95 text-secondary opacity-0 shadow-xs transition-opacity group-focus-within/cert:pointer-events-auto group-focus-within/cert:opacity-100 group-hover/cert:pointer-events-auto group-hover/cert:opacity-100 hover:bg-error/10 hover:text-error"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

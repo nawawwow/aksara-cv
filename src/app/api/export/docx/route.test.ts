@@ -16,7 +16,7 @@ describe("POST /api/export/docx", () => {
     expect(res.headers.get("Content-Type")).toBe(
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     );
-    expect(res.headers.get("Content-Disposition")).toContain("Raka-Pratama-CV.docx");
+    expect(res.headers.get("Content-Disposition")).toContain("Raka-Pratama-Harvard-CV.docx");
 
     const arrayBuffer = await res.arrayBuffer();
     const bytes = new Uint8Array(arrayBuffer);

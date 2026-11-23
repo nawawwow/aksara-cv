@@ -1,55 +1,59 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
-import { CvPreview } from "./index";
+import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "@/lib/cv-fixtures";
+import { A4SheetFrame, CvPreview } from "./index";
 
-const TINY_PNG =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-
-describe("CvPreview & A4SheetFrame", () => {
-  it("renders sharp 0px A4 sheet without layout tables for Harvard template", () => {
-    const sample = {
-      ...SAMPLE_CV_DRAFTS[0]!,
-      templateId: "harvard" as const,
-      photoDataUrl: TINY_PNG,
-    };
+describe("CvPreview & A4SheetFrame (Pure Harvard)", () => {
+  it("renders Pure Harvard single-column A4 document without photos or layout tables", () => {
+    const sample = SAMPLE_CV_DRAFTS[0]!;
 
     const { container } = render(<CvPreview doc={sample} />);
 
     const sheet = container.querySelector("#aksara-a4-sheet");
     expect(sheet).not.toBeNull();
-    expect(sheet?.className).toContain("rounded-none");
     expect(container.querySelectorAll("table").length).toBe(0);
-
-    // Harvard template must strictly omit profile photo
-    expect(screen.queryByRole("img", { name: /Foto profil/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Raka Pratama" })).toBeInTheDocument();
     expect(screen.getByText("Pengalaman Kerja")).toBeInTheDocument();
+    expect(screen.getByText("Proyek")).toBeInTheDocument();
   });
 
-  it("renders profile photo only in modern-ats and switches section headings between id and en", () => {
-    const modernEn = {
-      ...SAMPLE_CV_DRAFTS[2]!,
-      templateId: "modern-ats" as const,
+  it("switches section headings to English and omits hidden or empty placeholder sections", () => {
+    const enDoc = {
+      ...SAMPLE_CV_DRAFTS[0]!,
       cvLocale: "en" as const,
-      photoDataUrl: TINY_PNG,
+      hiddenSections: ["organizations" as const],
     };
 
-    render(<CvPreview doc={modernEn} />);
+    render(<CvPreview doc={enDoc} />);
 
-    expect(screen.getByRole("img", { name: /Foto profil/i })).toBeInTheDocument();
     expect(screen.getByText("Work Experience")).toBeInTheDocument();
+    expect(screen.getByText("Projects")).toBeInTheDocument();
     expect(screen.getByText("Education")).toBeInTheDocument();
     expect(screen.getByText("Skills")).toBeInTheDocument();
+    expect(screen.queryByText("Leadership & Organizations")).not.toBeInTheDocument();
   });
 
-  it("shows page density warning when CV text exceeds single-page estimate", () => {
+  it("omits untouched empty placeholder entries from empty starter drafts during print", () => {
+    const blank = createEmptyCvDraft({ fullName: "Ahmad Nawawi" });
+    render(<CvPreview doc={blank} />);
+
+    expect(screen.getByRole("heading", { level: 1, name: "Ahmad Nawawi" })).toBeInTheDocument();
+    expect(screen.queryByText("Pengalaman Kerja")).not.toBeInTheDocument();
+    expect(screen.queryByText("Proyek")).not.toBeInTheDocument();
+  });
+
+  it("shows page density warning in A4SheetFrame when CV text exceeds single-page estimate", () => {
     const denseCv = {
       ...SAMPLE_CV_DRAFTS[0]!,
       summary: "Pengalaman sangat lengkap. ".repeat(160),
     };
 
-    render(<CvPreview doc={denseCv} />);
-    expect(screen.getByText(/lebih dari 1 halaman A4/i)).toBeInTheDocument();
+    render(
+      <A4SheetFrame doc={denseCv}>
+        <p>{denseCv.summary}</p>
+      </A4SheetFrame>
+    );
+    expect(screen.getByText(/melebihi 1 halaman A4/i)).toBeInTheDocument();
   });
 });

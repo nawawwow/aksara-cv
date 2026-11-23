@@ -1,22 +1,22 @@
 import { NextResponse } from "next/server";
-import { cvDocumentSchema } from "@/lib/cv-schema";
+import { cvDocumentSchema, normalizeLegacyCvInput } from "@/lib/cv-schema";
 import { buildCvDocxBuffer, sanitizeDownloadFilename } from "@/lib/docx-builder";
 
 const MAX_DOCX_PAYLOAD_BYTES = 512 * 1024;
 
-function logExportTelemetry(status: number, durationMs: number, templateId?: string): void {
+function logExportTelemetry(status: number, durationMs: number): void {
   console.info(
     JSON.stringify({
       route: "/api/export/docx",
       status,
       durationMs,
-      templateId: templateId ?? "unknown",
+      templateId: "harvard",
     })
   );
 }
 
 /**
- * Generates an ATS-compliant single-column .docx document from a validated CvDocument JSON payload.
+ * Generates an ATS-compliant single-column Pure Harvard .docx document from a validated CvDocument JSON payload.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
@@ -57,7 +57,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Format JSON permintaan tidak valid." }, { status: 400 });
   }
 
-  const validation = cvDocumentSchema.safeParse(parsedJson);
+  const validation = cvDocumentSchema.safeParse(normalizeLegacyCvInput(parsedJson));
   if (!validation.success) {
     const firstMessage = validation.error.issues[0]?.message ?? "Data CV tidak valid.";
     logExportTelemetry(400, Date.now() - startedAt);
@@ -65,10 +65,18 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const doc = validation.data;
+  if (doc.fullName.trim().length < 2) {
+    logExportTelemetry(400, Date.now() - startedAt);
+    return NextResponse.json(
+      { error: "Isi nama lengkap Anda (minimal 2 karakter) sebelum mengunduh DOCX." },
+      { status: 400 }
+    );
+  }
+
   const docxBuffer = await buildCvDocxBuffer(doc);
   const filename = sanitizeDownloadFilename(doc.fullName);
 
-  logExportTelemetry(200, Date.now() - startedAt, doc.templateId);
+  logExportTelemetry(200, Date.now() - startedAt);
 
   return new NextResponse(new Uint8Array(docxBuffer), {
     status: 200,

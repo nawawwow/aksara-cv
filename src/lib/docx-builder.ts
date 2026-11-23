@@ -1,12 +1,5 @@
-import { AlignmentType, BorderStyle, Document, ImageRun, Packer, Paragraph, TextRun } from "docx";
-import { getSectionLabels, shouldRenderPhoto, type CvDocument } from "./cv-schema";
-
-export interface ValidatedPhoto {
-  type: "png" | "jpg";
-  data: Buffer;
-}
-
-const DATA_URL_CAPTURE = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/;
+import { AlignmentType, BorderStyle, Document, Packer, Paragraph, TextRun } from "docx";
+import { getSectionLabels, sanitizeCvForExport, type CvDocument } from "./cv-schema";
 
 /**
  * Sanitizes a user's full name into a safe ASCII .docx download filename.
@@ -14,7 +7,7 @@ const DATA_URL_CAPTURE = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/
 export function sanitizeDownloadFilename(fullName: string): string {
   const trimmed = fullName.trim();
   if (!trimmed || /[/\\]|\.\./.test(trimmed)) {
-    return "AksaraCV-CV.docx";
+    return "AksaraCV-Harvard.docx";
   }
 
   const ascii = trimmed
@@ -25,46 +18,17 @@ export function sanitizeDownloadFilename(fullName: string): string {
     .replace(/\s+/g, "-")
     .slice(0, 50);
 
-  return ascii ? `${ascii}-CV.docx` : "AksaraCV-CV.docx";
+  return ascii ? `${ascii}-Harvard-CV.docx` : "AksaraCV-Harvard.docx";
 }
 
-/**
- * Decodes a base64 PNG/JPEG data URL and verifies its binary magic bytes.
- */
-export function decodeValidatedPhoto(dataUrl?: string): ValidatedPhoto | null {
-  if (!dataUrl) return null;
-  const match = DATA_URL_CAPTURE.exec(dataUrl);
-  if (!match) return null;
-
-  const declaredExt = match[1];
-  const base64Payload = match[2];
-  if (!declaredExt || !base64Payload) return null;
-
-  const buffer = Buffer.from(base64Payload, "base64");
-  if (buffer.byteLength < 8) return null;
-
-  const isPng =
-    buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
-  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-
-  if (declaredExt === "png" && isPng) {
-    return { type: "png", data: buffer };
-  }
-  if ((declaredExt === "jpeg" || declaredExt === "jpg") && isJpeg) {
-    return { type: "jpg", data: buffer };
-  }
-
-  return null;
-}
-
-function createSectionHeading(title: string, isModern: boolean): Paragraph {
+function createSectionHeading(title: string): Paragraph {
   return new Paragraph({
     spacing: { before: 200, after: 80 },
     border: {
       bottom: {
         style: BorderStyle.SINGLE,
         size: 6,
-        color: isModern ? "0D6E4F" : "111827",
+        color: "000000",
       },
     },
     children: [
@@ -72,7 +36,7 @@ function createSectionHeading(title: string, isModern: boolean): Paragraph {
         text: title.toUpperCase(),
         bold: true,
         size: 21,
-        color: isModern ? "0D6E4F" : "111827",
+        color: "000000",
       }),
     ],
   });
@@ -86,70 +50,96 @@ function createBulletParagraph(text: string): Paragraph {
       new TextRun({
         text,
         size: 20,
-        color: "111827",
+        color: "000000",
       }),
     ],
   });
 }
 
-/**
- * Builds an ATS-compliant single-column OOXML (.docx) buffer without layout tables or text boxes.
- */
-export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
-  const labels = getSectionLabels(doc.cvLocale);
-  const isModern = doc.templateId === "modern-ats";
-  const fontName = isModern ? "Calibri" : "Georgia";
-  const children: Paragraph[] = [];
+function createTwoRowHarvardEntry(
+  primaryLeft: string,
+  primaryRight: string,
+  secondaryLeft: string,
+  secondaryRight: string
+): Paragraph[] {
+  const rows: Paragraph[] = [];
 
-  if (shouldRenderPhoto(doc)) {
-    const validatedPhoto = decodeValidatedPhoto(doc.photoDataUrl);
-    if (validatedPhoto) {
-      children.push(
-        new Paragraph({
-          alignment: AlignmentType.LEFT,
-          spacing: { after: 100 },
-          children: [
-            new ImageRun({
-              type: validatedPhoto.type,
-              data: validatedPhoto.data,
-              transformation: { width: 72, height: 72 },
-              altText: {
-                name: "Profile Photo",
-                title: doc.fullName,
-                description: `Foto profil ${doc.fullName}`,
-              },
-            }),
-          ],
+  if (primaryLeft || primaryRight) {
+    const runs: TextRun[] = [];
+    if (primaryLeft) {
+      runs.push(new TextRun({ text: primaryLeft, bold: true, size: 21, color: "000000" }));
+    }
+    if (primaryRight) {
+      runs.push(
+        new TextRun({
+          text: primaryLeft ? `  ·  ${primaryRight}` : primaryRight,
+          size: 19,
+          color: "374151",
         })
       );
     }
+    rows.push(new Paragraph({ spacing: { before: 90, after: 20 }, children: runs }));
   }
+
+  if (secondaryLeft || secondaryRight) {
+    const runs: TextRun[] = [];
+    if (secondaryLeft) {
+      runs.push(
+        new TextRun({ text: secondaryLeft, italics: true, bold: true, size: 20, color: "000000" })
+      );
+    }
+    if (secondaryRight) {
+      runs.push(
+        new TextRun({
+          text: secondaryLeft ? `  (${secondaryRight})` : secondaryRight,
+          italics: true,
+          size: 19,
+          color: "374151",
+        })
+      );
+    }
+    rows.push(new Paragraph({ spacing: { after: 35 }, children: runs }));
+  }
+
+  return rows;
+}
+
+/**
+ * Builds an ATS-compliant single-column Pure Harvard OOXML (.docx) buffer
+ * without layout tables, photos, or floating text boxes.
+ */
+export async function buildCvDocxBuffer(rawDoc: CvDocument): Promise<Buffer> {
+  const doc = sanitizeCvForExport(rawDoc);
+  const labels = getSectionLabels(doc.cvLocale);
+  const children: Paragraph[] = [];
 
   children.push(
     new Paragraph({
-      alignment: isModern ? AlignmentType.LEFT : AlignmentType.CENTER,
+      alignment: AlignmentType.CENTER,
       spacing: { after: 40 },
       children: [
         new TextRun({
-          text: doc.fullName,
+          text: doc.fullName || "Nama Lengkap",
+          allCaps: true,
           bold: true,
           size: 32,
-          color: "111827",
+          color: "000000",
         }),
       ],
     })
   );
 
-  if (doc.headline.trim()) {
+  if (doc.headline) {
     children.push(
       new Paragraph({
-        alignment: isModern ? AlignmentType.LEFT : AlignmentType.CENTER,
-        spacing: { after: 60 },
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 50 },
         children: [
           new TextRun({
-            text: doc.headline.trim(),
-            size: 22,
-            color: isModern ? "0D6E4F" : "4B5563",
+            text: doc.headline,
+            italics: true,
+            size: 21,
+            color: "111827",
           }),
         ],
       })
@@ -163,32 +153,25 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
     doc.contact.linkedin ?? "",
     doc.contact.portfolio ?? "",
   ]
-    .map((item) => item.trim())
+    .map((item) => item.trim().replace(/^https?:\/\/(www\.)?/i, ""))
     .filter(Boolean);
 
-  children.push(
-    new Paragraph({
-      alignment: isModern ? AlignmentType.LEFT : AlignmentType.CENTER,
-      spacing: { after: 140 },
-      children: [
-        new TextRun({
-          text: contactItems.join("  |  "),
-          size: 19,
-          color: "4B5563",
-        }),
-      ],
-    })
-  );
-
-  if (doc.summary.trim()) {
-    children.push(createSectionHeading(labels.summary, isModern));
+  if (contactItems.length > 0) {
     children.push(
       new Paragraph({
-        spacing: { after: 100 },
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 140 },
+        border: {
+          bottom: {
+            style: BorderStyle.SINGLE,
+            size: 6,
+            color: "000000",
+          },
+        },
         children: [
           new TextRun({
-            text: doc.summary.trim(),
-            size: 20,
+            text: contactItems.join("  ·  "),
+            size: 19,
             color: "111827",
           }),
         ],
@@ -196,19 +179,27 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
     );
   }
 
+  if (doc.summary) {
+    children.push(createSectionHeading(labels.summary));
+    children.push(
+      new Paragraph({
+        spacing: { after: 100 },
+        children: [
+          new TextRun({
+            text: doc.summary,
+            size: 20,
+            color: "000000",
+          }),
+        ],
+      })
+    );
+  }
+
   if (doc.experiences.length > 0) {
-    children.push(createSectionHeading(labels.experiences, isModern));
+    children.push(createSectionHeading(labels.experiences));
     for (const exp of doc.experiences) {
-      const companyLine = [exp.company, exp.location].filter(Boolean).join(", ");
       children.push(
-        new Paragraph({
-          spacing: { before: 80, after: 20 },
-          children: [
-            new TextRun({ text: `${exp.role}`, bold: true, size: 21, color: "111827" }),
-            new TextRun({ text: ` — ${companyLine}`, size: 20, color: "111827" }),
-            new TextRun({ text: ` (${exp.period})`, italics: true, size: 19, color: "4B5563" }),
-          ],
-        })
+        ...createTwoRowHarvardEntry(exp.company, exp.location ?? "", exp.role, exp.period)
       );
       for (const bullet of exp.highlights) {
         children.push(createBulletParagraph(bullet));
@@ -216,25 +207,28 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
     }
   }
 
+  if (doc.projects.length > 0) {
+    children.push(createSectionHeading(labels.projects));
+    for (const proj of doc.projects) {
+      children.push(
+        ...createTwoRowHarvardEntry(proj.name, proj.context ?? "", proj.role, proj.period)
+      );
+      for (const bullet of proj.highlights) {
+        children.push(createBulletParagraph(bullet));
+      }
+    }
+  }
+
   if (doc.educations.length > 0) {
-    children.push(createSectionHeading(labels.educations, isModern));
+    children.push(createSectionHeading(labels.educations));
     for (const edu of doc.educations) {
       const degreeLabel = [edu.degree, edu.fieldOfStudy].filter(Boolean).join(" ");
-      const gpaPart = edu.gpa ? ` · ${labels.gpaLabel}: ${edu.gpa}` : "";
+      const cleanedGpa = edu.gpa ? edu.gpa.replace(/^(IPK|GPA)[:\s]*/i, "").trim() : "";
+      const periodWithGpa = [edu.period, cleanedGpa ? `${labels.gpaLabel}: ${cleanedGpa}` : ""]
+        .filter(Boolean)
+        .join(" · ");
       children.push(
-        new Paragraph({
-          spacing: { before: 80, after: 20 },
-          children: [
-            new TextRun({ text: edu.institution, bold: true, size: 21, color: "111827" }),
-            new TextRun({ text: ` — ${degreeLabel}`, size: 20, color: "111827" }),
-            new TextRun({
-              text: ` (${edu.period}${gpaPart})`,
-              italics: true,
-              size: 19,
-              color: "4B5563",
-            }),
-          ],
-        })
+        ...createTwoRowHarvardEntry(edu.institution, edu.location ?? "", degreeLabel, periodWithGpa)
       );
       for (const bullet of edu.highlights ?? []) {
         children.push(createBulletParagraph(bullet));
@@ -243,17 +237,10 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
   }
 
   if (doc.organizations.length > 0) {
-    children.push(createSectionHeading(labels.organizations, isModern));
+    children.push(createSectionHeading(labels.organizations));
     for (const org of doc.organizations) {
       children.push(
-        new Paragraph({
-          spacing: { before: 80, after: 20 },
-          children: [
-            new TextRun({ text: org.role, bold: true, size: 21, color: "111827" }),
-            new TextRun({ text: ` — ${org.organization}`, size: 20, color: "111827" }),
-            new TextRun({ text: ` (${org.period})`, italics: true, size: 19, color: "4B5563" }),
-          ],
-        })
+        ...createTwoRowHarvardEntry(org.organization, org.location ?? "", org.role, org.period)
       );
       for (const bullet of org.highlights) {
         children.push(createBulletParagraph(bullet));
@@ -262,15 +249,15 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
   }
 
   if (doc.skills.length > 0) {
-    children.push(createSectionHeading(labels.skills, isModern));
+    children.push(createSectionHeading(labels.skills));
     children.push(
       new Paragraph({
         spacing: { after: 80 },
         children: [
           new TextRun({
-            text: doc.skills.join(" • "),
+            text: `${doc.skills.join(", ")}.`,
             size: 20,
-            color: "111827",
+            color: "000000",
           }),
         ],
       })
@@ -278,7 +265,7 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
   }
 
   if (doc.certifications.length > 0) {
-    children.push(createSectionHeading(labels.certifications, isModern));
+    children.push(createSectionHeading(labels.certifications));
     for (const cert of doc.certifications) {
       children.push(createBulletParagraph(cert));
     }
@@ -289,9 +276,9 @@ export async function buildCvDocxBuffer(doc: CvDocument): Promise<Buffer> {
       default: {
         document: {
           run: {
-            font: fontName,
+            font: "Georgia",
             size: 20,
-            color: "111827",
+            color: "000000",
           },
         },
       },

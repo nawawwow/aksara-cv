@@ -10,6 +10,7 @@ export interface AtsTelemetryPanelProps {
   jobDescription: string;
   onJobDescriptionChange: (value: string) => void;
   title?: string;
+  compact?: boolean;
 }
 
 const BREAKDOWN_ITEMS: Array<{
@@ -44,6 +45,7 @@ export function AtsTelemetryPanel({
   jobDescription,
   onJobDescriptionChange,
   title = "Skor & Diagnostik ATS",
+  compact = false,
 }: AtsTelemetryPanelProps) {
   const result = useMemo(
     () => evaluateAtsScore(cvInput, jobDescription),
@@ -57,7 +59,9 @@ export function AtsTelemetryPanel({
       action={<AtsBadge variant={getScoreVariant(result.score)}>ATS {result.score}/100</AtsBadge>}
     >
       <div className="space-y-5">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div
+          className={`grid grid-cols-2 gap-2.5 ${compact ? "sm:grid-cols-3" : "sm:grid-cols-5"}`}
+        >
           {BREAKDOWN_ITEMS.map((item) => (
             <div
               key={item.key}

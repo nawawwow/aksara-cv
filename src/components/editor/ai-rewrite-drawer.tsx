@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { AlertBanner, AtsBadge, Button, DossierCard, Input } from "@/components/ui";
-import type { AiRewriteTarget } from "./experience-section";
+import type { AiRewriteTarget } from "./types";
 
 const BYOK_SESSION_KEY = "aksara-cv-byok-key";
 
@@ -22,7 +22,7 @@ export interface AiRewriteDrawerProps {
 }
 
 /**
- * Interactive AI Co-Writer panel with optional session-only BYOK key and local fallback support.
+ * Interactive AI Co-Writer modal with optional session-only BYOK key and local fallback support.
  */
 export function AiRewriteDrawer({
   target,
@@ -43,7 +43,7 @@ export function AiRewriteDrawer({
   });
 
   const activeKey = target
-    ? `${target.experienceId}:${target.bulletIndex}:${target.rawText}:${refreshNonce}`
+    ? `${target.section}:${target.itemId}:${target.bulletIndex}:${target.rawText}:${refreshNonce}`
     : "";
 
   const handleByokChange = (value: string) => {
@@ -56,6 +56,15 @@ export function AiRewriteDrawer({
       }
     }
   };
+
+  useEffect(() => {
+    if (!target) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [target, onClose]);
 
   useEffect(() => {
     if (!target) return;
@@ -128,10 +137,14 @@ export function AiRewriteDrawer({
   return (
     <div
       role="dialog"
+      aria-modal="true"
       aria-label="Asisten Penulisan AI Bahasa Indonesia"
       className="no-print fixed inset-0 z-50 flex items-end justify-center bg-primary/40 p-4 sm:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-xl rounded-lg bg-neutral shadow-lg">
+      <div className="w-full max-w-xl rounded-lg bg-neutral shadow-xl">
         <DossierCard
           title="Asisten AI Bahasa Indonesia"
           description={`Menyempurnakan poin untuk peran: ${target.role}`}

@@ -1,117 +1,93 @@
-import { shouldRenderPhoto, type CvDocument } from "@/lib/cv-schema";
-import { A4SheetFrame } from "./a4-sheet-frame";
+import { sanitizeCvForExport, toSafeHref, type CvDocument } from "@/lib/cv-schema";
 import { CvTemplateSections } from "./cv-sections";
-
-function isSafeHttpUrl(value?: string): boolean {
-  if (!value) return false;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
 
 export interface CvPreviewProps {
   doc: CvDocument;
+  printOnly?: boolean;
 }
 
 /**
- * Real-time A4 print-ready CV preview supporting Harvard ATS (no photo) and Modern ATS.
+ * Pure Harvard semantic A4 document renderer (Source Serif 4, no photo, crisp clickable links).
+ * Used as the clean vector print mirror (#aksara-a4-print-sheet) for @media print PDF export.
  */
-export function CvPreview({ doc }: CvPreviewProps) {
-  const isModern = doc.templateId === "modern-ats";
-  const showPhoto = shouldRenderPhoto(doc);
+export function CvPreview({ doc, printOnly = false }: CvPreviewProps) {
+  const cleanDoc = sanitizeCvForExport(doc);
 
-  const contactParts: Array<{ label: string; href?: string }> = [
-    { label: doc.contact.location },
-    { label: doc.contact.phone },
-    { label: doc.contact.email },
-  ].filter((item) => item.label.trim().length > 0);
+  const contactParts: Array<{ label: string; href?: string }> = [];
 
-  if (isSafeHttpUrl(doc.contact.linkedin)) {
+  if (cleanDoc.contact.location) {
+    contactParts.push({ label: cleanDoc.contact.location });
+  }
+  if (cleanDoc.contact.phone) {
     contactParts.push({
-      label: doc.contact.linkedin!.replace(/^https?:\/\/(www\.)?/i, ""),
-      href: doc.contact.linkedin,
+      label: cleanDoc.contact.phone,
+      href: `tel:${cleanDoc.contact.phone.replace(/[^\d+]/g, "")}`,
     });
   }
-  if (isSafeHttpUrl(doc.contact.portfolio)) {
+  if (cleanDoc.contact.email) {
     contactParts.push({
-      label: doc.contact.portfolio!.replace(/^https?:\/\/(www\.)?/i, ""),
-      href: doc.contact.portfolio,
+      label: cleanDoc.contact.email,
+      href: `mailto:${cleanDoc.contact.email}`,
+    });
+  }
+  const linkedinHref = toSafeHref(cleanDoc.contact.linkedin);
+  if (linkedinHref && cleanDoc.contact.linkedin) {
+    contactParts.push({
+      label: cleanDoc.contact.linkedin.replace(/^https?:\/\/(www\.)?/i, ""),
+      href: linkedinHref,
+    });
+  }
+  const portfolioHref = toSafeHref(cleanDoc.contact.portfolio);
+  if (portfolioHref && cleanDoc.contact.portfolio) {
+    contactParts.push({
+      label: cleanDoc.contact.portfolio.replace(/^https?:\/\/(www\.)?/i, ""),
+      href: portfolioHref,
     });
   }
 
   return (
-    <A4SheetFrame doc={doc}>
-      <header
-        className={`mb-5 border-b pb-4 ${
-          isModern ? "border-tertiary/30 text-left" : "border-primary/20 text-center"
-        }`}
-      >
-        <div
-          className={`flex gap-4 ${
-            isModern ? "flex-row items-center justify-start" : "flex-col items-center"
-          }`}
-        >
-          {showPhoto && doc.photoDataUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- Inline data URL required for synchronous @media print rendering
-            <img
-              src={doc.photoDataUrl}
-              alt={`Foto profil ${doc.fullName}`}
-              className="h-20 w-20 shrink-0 rounded-sm border border-outline object-cover"
-            />
-          ) : null}
+    <article
+      id={printOnly ? "aksara-a4-print-sheet" : "aksara-a4-sheet"}
+      aria-label="Pratinjau Cetak CV Harvard A4"
+      className={`${
+        printOnly
+          ? "hidden print:block"
+          : "mx-auto min-h-[1123px] w-full max-w-[794px] border border-outline bg-surface p-7 shadow-[var(--shadow-a4)] sm:px-[15mm] sm:py-[14mm]"
+      } font-harvard text-black`}
+    >
+      <header className="mb-4 border-b border-black pb-2.5 text-center">
+        <h1 className="text-[25px] leading-tight font-bold tracking-[0.06em] text-black uppercase">
+          {cleanDoc.fullName || "NAMA LENGKAP"}
+        </h1>
 
-          <div className="space-y-1">
-            <h1
-              className={`text-[24px] leading-tight font-bold tracking-[-0.01em] text-primary ${
-                isModern ? "font-sans" : "font-serif text-[28px]"
-              }`}
-            >
-              {doc.fullName || "Nama Lengkap Anda"}
-            </h1>
+        {cleanDoc.headline ? (
+          <p className="mt-0.5 text-[12.5px] text-black italic">{cleanDoc.headline}</p>
+        ) : null}
 
-            {doc.headline.trim() ? (
-              <p
-                className={`text-[14px] font-medium ${
-                  isModern ? "text-tertiary" : "text-secondary"
-                }`}
-              >
-                {doc.headline.trim()}
-              </p>
-            ) : null}
-
-            {contactParts.length > 0 ? (
-              <p
-                className={`flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-secondary ${
-                  isModern ? "justify-start" : "justify-center"
-                }`}
-              >
-                {contactParts.map((item, idx) => (
-                  <span key={`${item.label}-${idx}`}>
-                    {idx > 0 ? <span className="mr-2 text-outline">|</span> : null}
-                    {item.href ? (
-                      <a
-                        href={item.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline decoration-outline underline-offset-2"
-                      >
-                        {item.label}
-                      </a>
-                    ) : (
-                      item.label
-                    )}
-                  </span>
-                ))}
-              </p>
-            ) : null}
-          </div>
-        </div>
+        {contactParts.length > 0 ? (
+          <p className="mt-1 flex flex-wrap justify-center gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-black">
+            {contactParts.map((item, idx) => (
+              <span key={`${item.label}-${idx}`}>
+                {idx > 0 ? <span className="mr-1.5">·</span> : null}
+                {item.href ? (
+                  <a
+                    href={item.href}
+                    target={item.href.startsWith("http") ? "_blank" : undefined}
+                    rel={item.href.startsWith("http") ? "noopener noreferrer" : undefined}
+                    className="text-black no-underline hover:underline"
+                  >
+                    {item.label}
+                  </a>
+                ) : (
+                  item.label
+                )}
+              </span>
+            ))}
+          </p>
+        ) : null}
       </header>
 
-      <CvTemplateSections doc={doc} variant={doc.templateId} />
-    </A4SheetFrame>
+      <CvTemplateSections doc={cleanDoc} />
+    </article>
   );
 }

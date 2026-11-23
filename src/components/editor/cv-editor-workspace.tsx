@@ -1,37 +1,38 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AtsTelemetryPanel } from "@/components/ats";
 import { CvPreview } from "@/components/preview";
-import { Button } from "@/components/ui";
-import { extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
+import { AlertBanner } from "@/components/ui";
+import { evaluateAtsScore, extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
 import { getSampleCvById } from "@/lib/cv-fixtures";
-import type { TemplateId } from "@/lib/cv-schema";
 import { useCvStore } from "@/store/cv-store";
 import { AiRewriteDrawer } from "./ai-rewrite-drawer";
-import { DraftToolbar } from "./draft-toolbar";
-import { EducationSkillsSection } from "./education-skills-section";
-import { ExperienceSection, type AiRewriteTarget } from "./experience-section";
-import { PersonalSection } from "./personal-section";
+import { AtsDrawer } from "./ats-drawer";
+import { DocsHeaderBar } from "./docs-header-bar";
+import { HarvardInlineSheet } from "./harvard-inline-sheet";
+import type { AiRewriteTarget } from "./types";
 
 export interface CvEditorWorkspaceProps {
-  initialTemplate?: TemplateId;
   initialSampleId?: string;
 }
 
 /**
- * Split-pane CV builder (>=1024px) with mobile Edit/Preview PDF switcher (<1024px).
+ * Full-focus Google Docs-style Pure Harvard CV studio with direct inline multi-page A4 editing,
+ * sticky 2-tier toolbar, slide-over ATS diagnostics drawer, and vector print mirror.
  */
-export function CvEditorWorkspace({ initialTemplate, initialSampleId }: CvEditorWorkspaceProps) {
+export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const drafts = useCvStore((s) => s.drafts);
   const activeDraftId = useCvStore((s) => s.activeDraftId);
   const jobDescription = useCvStore((s) => s.jobDescription);
+  const hasHydrated = useCvStore((s) => s.hasHydrated);
   const storageMode = useCvStore((s) => s.storageMode);
   const createDraft = useCvStore((s) => s.createDraft);
   const selectDraft = useCvStore((s) => s.selectDraft);
   const duplicateDraft = useCvStore((s) => s.duplicateDraft);
   const deleteDraft = useCvStore((s) => s.deleteDraft);
   const updateActiveDraft = useCvStore((s) => s.updateActiveDraft);
+  const toggleSectionVisibility = useCvStore((s) => s.toggleSectionVisibility);
+  const resetActiveDraftToBlank = useCvStore((s) => s.resetActiveDraftToBlank);
   const setJobDescription = useCvStore((s) => s.setJobDescription);
   const exportActiveDraftJson = useCvStore((s) => s.exportActiveDraftJson);
   const importDraftFromJson = useCvStore((s) => s.importDraftFromJson);
@@ -41,118 +42,132 @@ export function CvEditorWorkspace({ initialTemplate, initialSampleId }: CvEditor
     [drafts, activeDraftId]
   );
 
-  const [mobileView, setMobileView] = useState<"edit" | "preview">("edit");
-  const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
   const appliedQueryRef = useRef(false);
+  const [pageCount, setPageCount] = useState(1);
+  const [atsDrawerOpen, setAtsDrawerOpen] = useState(false);
+  const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
 
   const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI !== "false";
 
   useEffect(() => {
-    if (appliedQueryRef.current) return;
-    if (!initialTemplate && !initialSampleId) return;
+    if (appliedQueryRef.current || !initialSampleId) return;
     appliedQueryRef.current = true;
+    if (getSampleCvById(initialSampleId)) {
+      createDraft(initialSampleId);
+    }
+  }, [initialSampleId, createDraft]);
 
-    if (initialSampleId && getSampleCvById(initialSampleId)) {
-      createDraft(initialTemplate ?? "harvard", initialSampleId);
-      return;
-    }
-    if (initialTemplate) {
-      updateActiveDraft({ templateId: initialTemplate });
-    }
-  }, [initialTemplate, initialSampleId, createDraft, updateActiveDraft]);
+  const atsEvaluation = useMemo(
+    () => evaluateAtsScore(activeDraft, jobDescription),
+    [activeDraft, jobDescription]
+  );
 
   const targetKeywords = useMemo(
     () => extractKeywordsFromJobDescription(jobDescription),
     [jobDescription]
   );
 
+  const showStorageFallbackNotice = hasHydrated && storageMode !== "indexeddb";
+
   const handleApplyAiSuggestion = (target: AiRewriteTarget, suggestion: string) => {
-    updateActiveDraft((draft) => ({
-      ...draft,
-      experiences: draft.experiences.map((exp) => {
-        if (exp.id !== target.experienceId) return exp;
+    updateActiveDraft((draft) => {
+      if (target.section === "experiences") {
         return {
-          ...exp,
-          highlights: exp.highlights.map((item, idx) =>
-            idx === target.bulletIndex ? suggestion : item
+          ...draft,
+          experiences: draft.experiences.map((exp) =>
+            exp.id !== target.itemId
+              ? exp
+              : {
+                  ...exp,
+                  highlights: exp.highlights.map((item, idx) =>
+                    idx === target.bulletIndex ? suggestion : item
+                  ),
+                }
           ),
         };
-      }),
-    }));
+      }
+      if (target.section === "projects") {
+        return {
+          ...draft,
+          projects: (draft.projects ?? []).map((proj) =>
+            proj.id !== target.itemId
+              ? proj
+              : {
+                  ...proj,
+                  highlights: proj.highlights.map((item, idx) =>
+                    idx === target.bulletIndex ? suggestion : item
+                  ),
+                }
+          ),
+        };
+      }
+      return {
+        ...draft,
+        organizations: draft.organizations.map((org) =>
+          org.id !== target.itemId
+            ? org
+            : {
+                ...org,
+                highlights: org.highlights.map((item, idx) =>
+                  idx === target.bulletIndex ? suggestion : item
+                ),
+              }
+        ),
+      };
+    });
     setAiTarget(null);
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-10">
-      <DraftToolbar
+    <div className="flex min-h-screen flex-col bg-surface-subtle print:min-h-0 print:bg-white">
+      <DocsHeaderBar
         drafts={drafts}
         activeDraft={activeDraft}
-        storageMode={storageMode}
+        atsScore={atsEvaluation.score}
+        pageCount={pageCount}
         onSelectDraft={selectDraft}
         onCreateDraft={createDraft}
         onDuplicateDraft={duplicateDraft}
         onDeleteDraft={deleteDraft}
+        onResetBlank={resetActiveDraftToBlank}
         onUpdateActive={(patch) => updateActiveDraft(patch)}
+        onToggleSection={toggleSectionVisibility}
+        onOpenAtsDrawer={() => setAtsDrawerOpen(true)}
         onExportJson={exportActiveDraftJson}
         onImportJson={importDraftFromJson}
       />
 
-      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
-        <div
-          className={`no-print space-y-6 lg:col-span-5 ${
-            mobileView === "edit" ? "block" : "hidden lg:block"
-          }`}
-        >
-          <AtsTelemetryPanel
-            cvInput={activeDraft}
-            jobDescription={jobDescription}
-            onJobDescriptionChange={setJobDescription}
-          />
-          <PersonalSection doc={activeDraft} onUpdate={(patch) => updateActiveDraft(patch)} />
-          <ExperienceSection
-            experiences={activeDraft.experiences}
-            aiEnabled={aiEnabled}
-            onChange={(experiences) => updateActiveDraft({ experiences })}
-            onRequestAiRewrite={setAiTarget}
-          />
-          <EducationSkillsSection
-            doc={activeDraft}
-            onUpdate={(patch) => updateActiveDraft(patch)}
-          />
-        </div>
+      <main className="flex-1 px-3 py-6 sm:px-6 sm:py-8 print:p-0">
+        {showStorageFallbackNotice ? (
+          <div className="no-print mx-auto mb-4 max-w-[794px]">
+            <AlertBanner variant="warning">
+              IndexedDB diblokir browser (mode privat/terbatas). Draf disimpan sementara menggunakan{" "}
+              {storageMode === "localstorage" ? "localStorage" : "memori sesi"} — ekspor cadangan
+              JSON secara berkala lewat menu <strong>Draf</strong>.
+            </AlertBanner>
+          </div>
+        ) : null}
 
-        <div
-          className={`rounded-md border border-outline bg-surface-subtle p-3 sm:p-6 lg:sticky lg:top-6 lg:col-span-7 print:border-none print:bg-surface print:p-0 ${
-            mobileView === "preview" ? "block" : "hidden lg:block"
-          }`}
-        >
-          <CvPreview doc={activeDraft} />
-        </div>
-      </div>
+        {/* Screen: Interactive Multi-Page Direct Inline Harvard A4 Editor */}
+        <HarvardInlineSheet
+          doc={activeDraft}
+          aiEnabled={aiEnabled}
+          onUpdate={(patch) => updateActiveDraft(patch)}
+          onRequestAiRewrite={setAiTarget}
+          onPageCountChange={setPageCount}
+        />
 
-      {/* Persistent Mobile Edit / Preview PDF Switcher (<1024px) */}
-      <div
-        className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-outline bg-surface p-3 lg:hidden"
-        role="region"
-        aria-label="Pengalih tampilan mobile"
-      >
-        <div className="mx-auto grid max-w-md grid-cols-2 gap-3">
-          <Button
-            variant={mobileView === "edit" ? "primary" : "secondary"}
-            aria-pressed={mobileView === "edit"}
-            onClick={() => setMobileView("edit")}
-          >
-            Edit
-          </Button>
-          <Button
-            variant={mobileView === "preview" ? "primary" : "secondary"}
-            aria-pressed={mobileView === "preview"}
-            onClick={() => setMobileView("preview")}
-          >
-            Preview PDF
-          </Button>
-        </div>
-      </div>
+        {/* Print: Clean Semantic Pure Harvard Vector Mirror */}
+        <CvPreview doc={activeDraft} printOnly />
+      </main>
+
+      <AtsDrawer
+        open={atsDrawerOpen}
+        doc={activeDraft}
+        jobDescription={jobDescription}
+        onJobDescriptionChange={setJobDescription}
+        onClose={() => setAtsDrawerOpen(false)}
+      />
 
       <AiRewriteDrawer
         target={aiTarget}

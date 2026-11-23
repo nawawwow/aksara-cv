@@ -3,12 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCvStore } from "@/store/cv-store";
 import { CvEditorWorkspace } from "./cv-editor-workspace";
 
-describe("CvEditorWorkspace (/buat-cv)", () => {
+describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
-    // Reset store to a fresh starter draft before each test
-    const firstId = useCvStore.getState().createDraft("harvard", "sample-software-engineer");
+    const firstId = useCvStore.getState().createDraft("sample-software-engineer");
     for (const draft of [...useCvStore.getState().drafts]) {
       if (draft.id !== firstId) {
         useCvStore.getState().deleteDraft(draft.id);
@@ -21,51 +20,43 @@ describe("CvEditorWorkspace (/buat-cv)", () => {
     vi.restoreAllMocks();
   });
 
-  it("updates live A4 preview immediately when editing personal info and toggling CV language", () => {
+  it("edits Harvard CV fields directly inline on the A4 sheet and switches ID/EN section headers", () => {
     const { container } = render(<CvEditorWorkspace />);
 
-    const nameInput = screen.getByLabelText(/Nama Lengkap/i);
+    const nameInput = screen.getByLabelText("Nama Lengkap");
     fireEvent.change(nameInput, { target: { value: "Citra Dewi" } });
 
+    expect(screen.getByDisplayValue("Citra Dewi")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Citra Dewi" })).toBeInTheDocument();
 
-    const enToggle = screen.getByRole("button", { name: /Bahasa Inggris/i });
+    const enToggle = screen.getByRole("button", { name: /^EN$/i });
     fireEvent.click(enToggle);
 
-    expect(screen.getByText("Work Experience")).toBeInTheDocument();
-    expect(container.querySelector("#aksara-a4-sheet")).not.toBeNull();
+    expect(screen.getAllByText("Work Experience").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Projects").length).toBeGreaterThanOrEqual(1);
+    expect(container.querySelector("#aksara-a4-editor-sheet")).not.toBeNull();
+    expect(container.querySelector("#aksara-a4-print-sheet")).not.toBeNull();
   });
 
-  it("shows photo uploader only when Modern ATS template is selected", () => {
+  it("toggles optional sections on and off from the Google Docs toolbar", () => {
     render(<CvEditorWorkspace />);
 
-    expect(screen.queryByLabelText(/Unggah Foto Profil/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Proyek" })).toBeInTheDocument();
 
-    const modernBtn = screen.getByRole("button", { name: /Modern ATS/i });
-    fireEvent.click(modernBtn);
+    const sectionsTrigger = screen.getByRole("button", { name: /Seksi \(7\/7\)/i });
+    fireEvent.click(sectionsTrigger);
 
-    expect(screen.getByLabelText(/Unggah Foto Profil/i)).toBeInTheDocument();
+    const projectCheckbox = screen.getByRole("checkbox", { name: "Proyek" });
+    fireEvent.click(projectCheckbox);
+
+    expect(screen.queryByRole("region", { name: "Proyek" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Seksi \(6\/7\)/i })).toBeInTheDocument();
   });
 
-  it("toggles between Edit and Preview PDF modes in the mobile bottom action bar", () => {
+  it("opens the slide-over ATS drawer and matches pasted job description keywords live", () => {
     render(<CvEditorWorkspace />);
 
-    const previewSwitch = screen.getByRole("button", { name: /Preview PDF/i });
-    const editSwitch = screen.getByRole("button", { name: /^Edit$/i });
-
-    expect(previewSwitch.className).toContain("min-h-[44px]");
-    expect(editSwitch.className).toContain("min-h-[44px]");
-
-    fireEvent.click(previewSwitch);
-    expect(previewSwitch).toHaveAttribute("aria-pressed", "true");
-    expect(editSwitch).toHaveAttribute("aria-pressed", "false");
-
-    fireEvent.click(editSwitch);
-    expect(editSwitch).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("evaluates ATS keyword matching live when pasting a target job description", () => {
-    render(<CvEditorWorkspace />);
+    fireEvent.click(screen.getByRole("button", { name: /Skor ATS/i }));
 
     const jdBox = screen.getByLabelText(/Deskripsi Lowongan Target/i);
     fireEvent.change(jdBox, {
@@ -76,7 +67,7 @@ describe("CvEditorWorkspace (/buat-cv)", () => {
     expect(screen.getByText("Kubernetes")).toBeInTheDocument();
   });
 
-  it("rewrites an experience bullet via AI Co-Writer and applies the selected suggestion", async () => {
+  it("rewrites an inline experience bullet via AI Co-Writer and applies the selected suggestion", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -95,7 +86,7 @@ describe("CvEditorWorkspace (/buat-cv)", () => {
 
     render(<CvEditorWorkspace />);
 
-    const aiButtons = screen.getAllByRole("button", { name: /Perbaiki dengan AI/i });
+    const aiButtons = screen.getAllByRole("button", { name: /Bantu AI perbaiki/i });
     fireEvent.click(aiButtons[0]!);
 
     await waitFor(() => {
@@ -112,5 +103,21 @@ describe("CvEditorWorkspace (/buat-cv)", () => {
         "Mengoptimalkan pipeline build Next.js sehingga waktu deploy turun 45%."
       )
     ).toBeInTheDocument();
+  });
+
+  it("adds bullets via Enter key and floating entry controls without rendering in-flow add-bullet buttons", () => {
+    render(<CvEditorWorkspace />);
+
+    expect(screen.queryByRole("button", { name: /^Tambah poin$/i })).not.toBeInTheDocument();
+
+    const firstBullet = screen.getByLabelText("Pengalaman 1 poin 1");
+    fireEvent.keyDown(firstBullet, { key: "Enter" });
+
+    expect(screen.getByLabelText("Pengalaman 1 poin 4")).toBeInTheDocument();
+
+    const addBulletBtn = screen.getByRole("button", { name: /Tambah poin pada pengalaman 1/i });
+    fireEvent.click(addBulletBtn);
+
+    expect(screen.getByLabelText("Pengalaman 1 poin 5")).toBeInTheDocument();
   });
 });
