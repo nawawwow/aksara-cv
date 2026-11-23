@@ -9,4 +9,5 @@ export {
   type InlineTextProps,
   type InlineTextareaProps,
 } from "./inline-fields";
+export { SamplePreviewModal, type SamplePreviewModalProps } from "./sample-preview-modal";
 export type { AiRewriteSection, AiRewriteTarget } from "./types";

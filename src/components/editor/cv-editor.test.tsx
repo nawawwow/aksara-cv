@@ -120,4 +120,37 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
 
     expect(screen.getByLabelText("Pengalaman 1 poin 5")).toBeInTheDocument();
   });
+
+  it("opens sample CV as a read-only preview first and only creates a draft when confirmed, with zero toast banner", () => {
+    render(<CvEditorWorkspace />);
+
+    expect(useCvStore.getState().drafts).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Draf \(1\)/i })).toBeInTheDocument();
+
+    // Open Muat Contoh menu and choose Admin Operasional sample
+    fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Admin Operasional/i }));
+
+    // Preview modal opens while draft count remains 1 (not auto-created)
+    const dialog = screen.getByRole("dialog", { name: /Pratinjau contoh CV/i });
+    expect(dialog).toBeInTheDocument();
+    expect(useCvStore.getState().drafts).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Draf \(1\)/i })).toBeInTheDocument();
+
+    // Closing preview leaves drafts untouched
+    fireEvent.click(screen.getByRole("button", { name: /Tutup pratinjau contoh/i }));
+    expect(screen.queryByRole("dialog", { name: /Pratinjau contoh CV/i })).not.toBeInTheDocument();
+    expect(useCvStore.getState().drafts).toHaveLength(1);
+
+    // Re-open preview and confirm "Jadikan Draf Baru"
+    fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Admin Operasional/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Jadikan Draf Baru/i }));
+
+    // Draft is now created cleanly, modal closes, and no workspace banner appears
+    expect(screen.queryByRole("dialog", { name: /Pratinjau contoh CV/i })).not.toBeInTheDocument();
+    expect(useCvStore.getState().drafts).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /Draf \(2\)/i })).toBeInTheDocument();
+    expect(screen.queryByText(/dimuat sebagai draf baru/i)).not.toBeInTheDocument();
+  });
 });

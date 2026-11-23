@@ -38,7 +38,8 @@ export interface DocsHeaderBarProps {
   atsScore: number;
   pageCount: number;
   onSelectDraft: (id: string) => void;
-  onCreateDraft: (sampleId?: string) => void;
+  onCreateDraft: () => void;
+  onPreviewSample: (sampleId: string) => void;
   onDuplicateDraft: (id: string) => void;
   onDeleteDraft: (id: string) => void;
   onResetBlank: () => void;
@@ -61,6 +62,7 @@ export function DocsHeaderBar({
   pageCount,
   onSelectDraft,
   onCreateDraft,
+  onPreviewSample,
   onDuplicateDraft,
   onDeleteDraft,
   onResetBlank,
@@ -378,12 +380,8 @@ export function DocsHeaderBar({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        onCreateDraft(sample.id);
                         setOpenMenu(null);
-                        setFeedback({
-                          variant: "info",
-                          text: `Contoh "${sample.draftTitle}" dimuat sebagai draf baru.`,
-                        });
+                        onPreviewSample(sample.id);
                       }}
                       className="flex w-full flex-col rounded-sm px-2 py-2 text-left hover:bg-neutral"
                     >

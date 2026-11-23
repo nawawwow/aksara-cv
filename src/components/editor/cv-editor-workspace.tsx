@@ -10,6 +10,7 @@ import { AiRewriteDrawer } from "./ai-rewrite-drawer";
 import { AtsDrawer } from "./ats-drawer";
 import { DocsHeaderBar } from "./docs-header-bar";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
+import { SamplePreviewModal } from "./sample-preview-modal";
 import type { AiRewriteTarget } from "./types";
 
 export interface CvEditorWorkspaceProps {
@@ -44,6 +45,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
 
   const appliedQueryRef = useRef(false);
   const [pageCount, setPageCount] = useState(1);
+  const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
   const [atsDrawerOpen, setAtsDrawerOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
 
@@ -126,7 +128,8 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         atsScore={atsEvaluation.score}
         pageCount={pageCount}
         onSelectDraft={selectDraft}
-        onCreateDraft={createDraft}
+        onCreateDraft={() => createDraft()}
+        onPreviewSample={setPreviewSampleId}
         onDuplicateDraft={duplicateDraft}
         onDeleteDraft={deleteDraft}
         onResetBlank={resetActiveDraftToBlank}
@@ -160,6 +163,16 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         {/* Print: Clean Semantic Pure Harvard Vector Mirror */}
         <CvPreview doc={activeDraft} printOnly />
       </main>
+
+      <SamplePreviewModal
+        sampleId={previewSampleId}
+        onSelectSample={setPreviewSampleId}
+        onUseAsNewDraft={(sampleId) => {
+          createDraft(sampleId);
+          setPreviewSampleId(null);
+        }}
+        onClose={() => setPreviewSampleId(null)}
+      />
 
       <AtsDrawer
         open={atsDrawerOpen}
