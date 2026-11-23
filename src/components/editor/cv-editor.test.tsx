@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCvStore } from "@/store/cv-store";
 import { CvEditorWorkspace } from "./cv-editor-workspace";
@@ -213,5 +213,30 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(screen.getByRole("menu", { name: /Pilih format unduhan CV/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Unduh PDF/i })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /Unduh DOCX/i })).toBeInTheDocument();
+  });
+
+  it("switches samples via mobile dropdown and zooms inside SamplePreviewModal", () => {
+    render(<CvEditorWorkspace />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Software Engineer/i }));
+
+    const dialog = screen.getByRole("dialog", { name: /Pratinjau contoh CV/i });
+    const modal = within(dialog);
+
+    // Switch sample via compact mobile dropdown
+    fireEvent.click(
+      modal.getByRole("button", { name: /Pilih contoh CV, saat ini Software Engineer/i })
+    );
+    fireEvent.click(modal.getByRole("menuitem", { name: /Fresh Graduate Manajemen/i }));
+    expect(
+      screen.getByRole("dialog", { name: /Pratinjau contoh CV: Fresh Graduate Manajemen/i })
+    ).toBeInTheDocument();
+
+    // Zoom inside modal independently
+    const modalZoomBtn = modal.getByTestId("sample-zoom-percent-button");
+    expect(modalZoomBtn).toHaveTextContent("100%");
+    fireEvent.click(modal.getByRole("button", { name: /Perbesar zoom/i }));
+    expect(modalZoomBtn).toHaveTextContent("125%");
   });
 });

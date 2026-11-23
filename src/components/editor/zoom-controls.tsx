@@ -10,6 +10,8 @@ export interface ZoomControlsProps {
   zoomPercent: number;
   canZoomIn: boolean;
   canZoomOut: boolean;
+  positionClass?: string;
+  testId?: string;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onSelectPreset: (zoom: number) => void;
@@ -25,6 +27,8 @@ export function ZoomControls({
   zoomPercent,
   canZoomIn,
   canZoomOut,
+  positionClass = "fixed right-4 bottom-4 z-30",
+  testId = "zoom-percent-button",
   onZoomIn,
   onZoomOut,
   onSelectPreset,
@@ -58,7 +62,7 @@ export function ZoomControls({
       ref={rootRef}
       role="group"
       aria-label="Kontrol zoom lembar A4"
-      className="no-print fixed right-4 bottom-4 z-30 flex items-center gap-0.5 rounded-full border border-outline bg-surface/95 p-1 shadow-lg backdrop-blur-xs"
+      className={`no-print ${positionClass} flex items-center gap-0.5 rounded-full border border-outline bg-surface/95 p-1 shadow-lg backdrop-blur-xs`}
     >
       <button
         type="button"
@@ -78,7 +82,7 @@ export function ZoomControls({
           aria-haspopup="menu"
           aria-label={`Tingkat zoom saat ini ${zoomPercent}%`}
           onClick={() => setMenuOpen((prev) => !prev)}
-          data-testid="zoom-percent-button"
+          data-testid={testId}
           className="tabular-metric inline-flex h-8 min-w-[56px] items-center justify-center rounded-full px-2 font-mono text-[12px] font-semibold text-primary transition-colors hover:bg-neutral"
         >
           {zoomPercent}%

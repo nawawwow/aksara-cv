@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FilePlus2, X } from "lucide-react";
+import { Check, ChevronDown, FilePlus2, X } from "lucide-react";
 import { CvPreview } from "@/components/preview";
 import { Button } from "@/components/ui";
 import { SAMPLE_CV_DRAFTS, getSampleCvById } from "@/lib/cv-fixtures";
 import type { CvDocument } from "@/lib/cv-schema";
 import { A4_PAGE_HEIGHT_PX, A4_PAGE_WIDTH_PX } from "./use-a4-pagination";
 import { useCanvasZoom } from "./use-canvas-zoom";
+import { ZoomControls } from "./zoom-controls";
 
 export interface SamplePreviewModalProps {
   sampleId: string | null;
@@ -29,7 +30,9 @@ function SamplePreviewDialog({
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const sheetMeasureRef = useRef<HTMLDivElement>(null);
+  const sampleMenuRef = useRef<HTMLDivElement>(null);
   const [sheetHeight, setSheetHeight] = useState(A4_PAGE_HEIGHT_PX);
+  const [sampleMenuOpen, setSampleMenuOpen] = useState(false);
 
   const zoom = useCanvasZoom(stageRef, {
     paddingPx: 24,
@@ -38,11 +41,27 @@ function SamplePreviewDialog({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      if (sampleMenuOpen) {
+        setSampleMenuOpen(false);
+        return;
+      }
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [sampleMenuOpen, onClose]);
+
+  useEffect(() => {
+    if (!sampleMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (sampleMenuRef.current && !sampleMenuRef.current.contains(event.target as Node)) {
+        setSampleMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [sampleMenuOpen]);
 
   useEffect(() => {
     const el = sheetMeasureRef.current;
@@ -77,41 +96,102 @@ function SamplePreviewDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="mx-auto flex h-full w-full max-w-[920px] flex-col overflow-hidden border border-outline bg-surface-subtle shadow-2xl sm:rounded-md">
-        {/* Sticky Preview Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline bg-surface px-4 py-3 sm:px-5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-wider text-secondary uppercase">
-              Pratinjau Contoh
-            </p>
-            <h2 className="truncate text-sm font-bold text-primary sm:text-[15px]">{cleanTitle}</h2>
-          </div>
+      <div className="relative mx-auto flex h-full w-full max-w-[920px] flex-col overflow-hidden border border-outline bg-surface-subtle shadow-2xl sm:rounded-md">
+        {/* Compact 52px Single-Row Header on Mobile; Clean Header + Desktop Switcher on >= sm */}
+        <div
+          data-testid="sample-preview-header"
+          className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-outline bg-surface px-2.5 sm:h-auto sm:px-5 sm:py-3"
+        >
+          {/* Left: Close on mobile (moves to far right on desktop) + Sample Dropdown (mobile) / Title (desktop) */}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup pratinjau contoh"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary sm:order-3"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
 
-          <div className="flex items-center gap-2">
+            {/* Mobile Sample Switcher Dropdown (< sm) */}
+            <div ref={sampleMenuRef} className="relative min-w-0 flex-1 sm:hidden">
+              <button
+                type="button"
+                aria-expanded={sampleMenuOpen}
+                aria-haspopup="menu"
+                aria-label={`Pilih contoh CV, saat ini ${cleanTitle}`}
+                onClick={() => setSampleMenuOpen((prev) => !prev)}
+                className="inline-flex h-9 max-w-full items-center gap-1 rounded-sm px-1.5 text-left text-[13.5px] font-bold text-primary transition-colors hover:bg-neutral"
+              >
+                <span className="truncate">{cleanTitle}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-secondary" aria-hidden="true" />
+              </button>
+
+              {sampleMenuOpen ? (
+                <div
+                  role="menu"
+                  aria-label="Daftar contoh CV"
+                  className="absolute top-full left-0 z-50 mt-1.5 w-64 rounded-md border border-outline bg-surface p-1.5 shadow-xl"
+                >
+                  {SAMPLE_CV_DRAFTS.map((item) => {
+                    const isActive = item.id === sample.id;
+                    const label = item.draftTitle.replace(/^Contoh —\s*/, "");
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          onSelectSample(item.id);
+                          setSampleMenuOpen(false);
+                        }}
+                        className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] ${
+                          isActive
+                            ? "bg-surface-subtle font-semibold text-primary"
+                            : "text-secondary hover:bg-neutral hover:text-primary"
+                        }`}
+                      >
+                        <span className="truncate">{label}</span>
+                        {isActive ? (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-tertiary"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            {/* Desktop Title (>= sm) */}
+            <div className="hidden min-w-0 flex-1 sm:order-1 sm:block">
+              <p className="text-[11px] font-semibold tracking-wider text-secondary uppercase">
+                Pratinjau Contoh
+              </p>
+              <h2 className="truncate text-[15px] font-bold text-primary">{cleanTitle}</h2>
+            </div>
+
+            {/* Primary CTA: compact on mobile, full label on desktop */}
             <Button
               variant="primary"
               onClick={() => onUseAsNewDraft(sample.id)}
-              className="min-h-[40px] px-3.5 text-[13px]"
+              className="min-h-[36px] shrink-0 px-2.5 text-[12.5px] sm:order-2 sm:min-h-[40px] sm:px-3.5 sm:text-[13px]"
             >
-              <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-              <span>Jadikan Draf Baru</span>
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={onClose}
-              aria-label="Tutup pratinjau contoh"
-              className="min-h-[40px] px-2.5"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <FilePlus2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+              <span>
+                Jadikan Draf <span className="hidden sm:inline">Baru</span>
+              </span>
             </Button>
           </div>
         </div>
 
-        {/* Quick Sample Switcher Strip */}
+        {/* Desktop Quick Sample Switcher Strip (>= sm only) */}
         <div
           role="tablist"
           aria-label="Pilih contoh CV lain"
-          className="flex items-center gap-1.5 overflow-x-auto border-b border-outline/80 bg-neutral px-4 py-2 sm:px-5"
+          className="hidden shrink-0 items-center gap-1.5 overflow-x-auto border-b border-outline/80 bg-neutral px-5 py-2 sm:flex"
         >
           {SAMPLE_CV_DRAFTS.map((item) => {
             const active = item.id === sample.id;
@@ -136,7 +216,10 @@ function SamplePreviewDialog({
         </div>
 
         {/* Scrollable Read-Only Fixed 794px Actual-Fit Pure Harvard A4 Sheet */}
-        <div ref={stageRef} className="flex-1 overflow-auto px-3 py-5 sm:px-6 sm:py-6">
+        <div
+          ref={stageRef}
+          className="flex-1 overflow-auto px-3 pt-4 pb-20 sm:px-6 sm:pt-5 sm:pb-24"
+        >
           <div
             data-testid="sample-preview-zoom-viewport"
             data-zoom-percent={zoom.zoomPercent}
@@ -158,6 +241,21 @@ function SamplePreviewDialog({
             </div>
           </div>
         </div>
+
+        {/* Modal-Scoped Floating Zoom Pill */}
+        <ZoomControls
+          mode={zoom.mode}
+          fitZoom={zoom.fitZoom}
+          zoomPercent={zoom.zoomPercent}
+          canZoomIn={zoom.canZoomIn}
+          canZoomOut={zoom.canZoomOut}
+          positionClass="absolute right-4 bottom-4 z-30"
+          testId="sample-zoom-percent-button"
+          onZoomIn={zoom.zoomIn}
+          onZoomOut={zoom.zoomOut}
+          onSelectPreset={zoom.setManualZoom}
+          onSelectFit={zoom.setFitMode}
+        />
       </div>
     </div>
   );
