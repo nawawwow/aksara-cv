@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from "lucide-react";
 import {
   getSectionLabels,
@@ -356,6 +356,7 @@ function ContactInlineInput({
 export interface HarvardInlineSheetProps {
   doc: CvDocument;
   aiEnabled: boolean;
+  fullNameInputRef?: RefObject<HTMLInputElement | null>;
   onUpdate: (patch: Partial<CvDocument>) => void;
   onRequestAiRewrite: (target: AiRewriteTarget) => void;
   onPageCountChange?: (pageCount: number) => void;
@@ -368,6 +369,7 @@ export interface HarvardInlineSheetProps {
 export function HarvardInlineSheet({
   doc,
   aiEnabled,
+  fullNameInputRef,
   onUpdate,
   onRequestAiRewrite,
   onPageCountChange,
@@ -507,6 +509,7 @@ export function HarvardInlineSheet({
         {/* Classic Centered Pure Harvard Header */}
         <header data-cv-block="true" className="mb-4 border-b border-black pb-2.5 text-center">
           <InlineText
+            inputRef={fullNameInputRef}
             label="Nama Lengkap"
             value={doc.fullName}
             onChange={(fullName) => onUpdate({ fullName })}

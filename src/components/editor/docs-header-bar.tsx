@@ -18,7 +18,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { AlertBanner, AtsBadge, Button } from "@/components/ui";
+import { AtsBadge, Button } from "@/components/ui";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import {
   CV_SECTION_KEYS,
@@ -50,6 +50,8 @@ export interface DocsHeaderBarProps {
   onImportJson: (
     jsonString: string
   ) => { ok: true; draftId: string } | { ok: false; error: string };
+  onError: (message: string) => void;
+  onFocusFullName?: () => void;
 }
 
 /**
@@ -71,14 +73,13 @@ export function DocsHeaderBar({
   onOpenAtsDrawer,
   onExportJson,
   onImportJson,
+  onError,
+  onFocusFullName,
 }: DocsHeaderBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [exportingDocx, setExportingDocx] = useState(false);
-  const [feedback, setFeedback] = useState<{ variant: "error" | "info"; text: string } | null>(
-    null
-  );
 
   const labels = getSectionLabels(activeDraft.cvLocale);
 
@@ -101,12 +102,9 @@ export function DocsHeaderBar({
   }, [openMenu]);
 
   const handleDocxExport = async () => {
-    setFeedback(null);
     if (activeDraft.fullName.trim().length < 2) {
-      setFeedback({
-        variant: "error",
-        text: "Isi nama lengkap Anda pada bagian atas lembar CV terlebih dahulu sebelum mengunduh DOCX.",
-      });
+      onFocusFullName?.();
+      onError("Isi nama lengkap Anda pada lembar CV terlebih dahulu sebelum mengunduh DOCX.");
       return;
     }
 
@@ -115,9 +113,7 @@ export function DocsHeaderBar({
     setExportingDocx(false);
 
     if (!result.ok) {
-      setFeedback({ variant: "error", text: result.error });
-    } else {
-      setFeedback({ variant: "info", text: "File DOCX Harvard berhasil diunduh tanpa watermark." });
+      onError(result.error);
     }
   };
 
@@ -133,14 +129,12 @@ export function DocsHeaderBar({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      setFeedback({ variant: "info", text: "Cadangan JSON draf CV berhasil diekspor." });
     } finally {
       URL.revokeObjectURL(url);
     }
   };
 
   const handleJsonImport = (event: ChangeEvent<HTMLInputElement>) => {
-    setFeedback(null);
     setOpenMenu(null);
     const file = event.target.files?.[0];
     if (!file) return;
@@ -149,10 +143,8 @@ export function DocsHeaderBar({
     reader.onload = () => {
       const content = typeof reader.result === "string" ? reader.result : "";
       const result = onImportJson(content);
-      if (result.ok) {
-        setFeedback({ variant: "info", text: "Draf JSON berhasil diimpor ke editor Harvard." });
-      } else {
-        setFeedback({ variant: "error", text: result.error });
+      if (!result.ok) {
+        onError(result.error);
       }
     };
     reader.readAsText(file);
@@ -517,12 +509,6 @@ export function DocsHeaderBar({
         className="hidden"
         aria-label="Pilih file cadangan JSON CV"
       />
-
-      {feedback ? (
-        <div className="mx-auto max-w-[1280px] px-3 py-2 sm:px-6">
-          <AlertBanner variant={feedback.variant}>{feedback.text}</AlertBanner>
-        </div>
-      ) : null}
     </header>
   );
 }

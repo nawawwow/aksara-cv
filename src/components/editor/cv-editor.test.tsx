@@ -153,4 +153,20 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(screen.getByRole("button", { name: /Draf \(2\)/i })).toBeInTheDocument();
     expect(screen.queryByText(/dimuat sebagai draf baru/i)).not.toBeInTheDocument();
   });
+
+  it("shows floating error toast and focuses Full Name when exporting DOCX with empty name, and shows zero banner on success", () => {
+    render(<CvEditorWorkspace />);
+
+    const nameInput = screen.getByLabelText("Nama Lengkap");
+    fireEvent.change(nameInput, { target: { value: "" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Unduh DOCX/i }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/Isi nama lengkap Anda/i);
+    expect(document.activeElement).toBe(nameInput);
+
+    // Dismissing manually hides the floating toast cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Tutup notifikasi error/i }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

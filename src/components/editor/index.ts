@@ -2,6 +2,7 @@ export { AiRewriteDrawer, type AiRewriteDrawerProps } from "./ai-rewrite-drawer"
 export { AtsDrawer, type AtsDrawerProps } from "./ats-drawer";
 export { CvEditorWorkspace, type CvEditorWorkspaceProps } from "./cv-editor-workspace";
 export { DocsHeaderBar, type DocsHeaderBarProps } from "./docs-header-bar";
+export { ErrorToast, type ErrorToastItem, type ErrorToastProps } from "./error-toast";
 export { HarvardInlineSheet, type HarvardInlineSheetProps } from "./harvard-inline-sheet";
 export {
   InlineText,
