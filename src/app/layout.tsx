@@ -12,14 +12,14 @@ const sourceSerif4 = Source_Serif_4({
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700", "800"],
   variable: "--font-plus-jakarta",
   display: "swap",
 });
 
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["400", "500", "600"],
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
@@ -28,12 +28,13 @@ const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(appUrl),
+  manifest: "/site.webmanifest",
   title: {
     default: "AksaraCV — Editor CV Harvard ATS Gratis Tanpa Paywall",
     template: "%s | AksaraCV",
   },
   description:
-    "Tulis CV Harvard ATS langsung di atas lembaran A4 seperti Google Docs. Dilengkapi blok isian siap ketik, skor ATS deterministik, bantuan AI Bahasa Indonesia, serta ekspor PDF & DOCX gratis tanpa watermark.",
+    "Tulis sekali, lolos ATS, tanpa paywall. Editor CV Harvard A4 bergaya Google Docs dilengkapi Wawancara AI bersuara, impor PDF/DOCX, skor ATS deterministik di browser, serta unduh PDF & DOCX gratis tanpa watermark.",
   openGraph: {
     type: "website",
     locale: "id_ID",
@@ -41,7 +42,13 @@ export const metadata: Metadata = {
     siteName: "AksaraCV",
     title: "AksaraCV — Editor CV Harvard ATS Gratis Tanpa Paywall",
     description:
-      "Editor CV Harvard ATS bergaya Google Docs berbahasa Indonesia dengan ekspor PDF dan DOCX gratis tanpa watermark.",
+      "Tulis sekali, lolos ATS, tanpa paywall. Editor CV Harvard bergaya Google Docs dengan Wawancara AI, impor PDF/DOCX, skor ATS live & unduh PDF/DOCX gratis.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "AksaraCV — Editor CV Harvard ATS Gratis Tanpa Paywall",
+    description:
+      "Editor CV Harvard A4 bergaya Google Docs dengan Wawancara AI, impor PDF/DOCX, skor ATS di browser & ekspor PDF/DOCX gratis tanpa watermark.",
   },
 };
 

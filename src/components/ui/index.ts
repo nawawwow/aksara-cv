@@ -1,3 +1,12 @@
+export {
+  AksaraLogo,
+  AksaraMark,
+  type AksaraLogoProps,
+  type AksaraLogoSize,
+  type AksaraLogoTheme,
+  type AksaraMarkProps,
+  type AksaraMarkVariant,
+} from "./aksara-logo";
 export { AlertBanner, type AlertBannerProps, type AlertBannerVariant } from "./alert-banner";
 export { AtsBadge, type AtsBadgeProps, type AtsBadgeVariant } from "./ats-badge";
 export { Button, buttonClassName, type ButtonProps, type ButtonVariant } from "./button";

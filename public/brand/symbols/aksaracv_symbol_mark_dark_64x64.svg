@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="AksaraCV Monogram Dark">
+  <path d="M30.25 10 L13 46.5 L21.75 46.5 L28.25 32.5 A4.25 4.25 0 0 1 30.25 26.25 Z" fill="#FFFFFF" />
+  <path d="M33.75 10 L51 46.5 L42.25 46.5 L35.75 32.5 A4.25 4.25 0 0 0 33.75 26.25 Z" fill="#FFFFFF" />
+  <circle cx="32" cy="30" r="2.75" fill="#24B47E" />
+  <rect x="13" y="50.5" width="38" height="4.5" fill="#24B47E" />
+</svg>

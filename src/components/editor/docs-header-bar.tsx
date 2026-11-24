@@ -10,7 +10,6 @@ import {
   ChevronUp,
   Download,
   FileDown,
-  FileText,
   FileUp,
   FolderOpen,
   Gauge,
@@ -25,7 +24,7 @@ import {
   Undo2,
   Upload,
 } from "lucide-react";
-import { AtsBadge, Button } from "@/components/ui";
+import { AksaraLogo, AtsBadge, Button } from "@/components/ui";
 import { getAtsScoreVariant } from "@/lib/ats-scorer";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import {
@@ -323,15 +322,10 @@ export function DocsHeaderBar({
                 {/* Brand Link (visible on both mobile & desktop) */}
                 <Link
                   href="/"
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-sm px-0.5 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary sm:gap-2 sm:px-1"
+                  className="inline-flex min-h-[44px] shrink-0 items-center rounded-sm px-0.5 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary sm:px-1"
                   aria-label="AksaraCV — Editor CV Harvard"
                 >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-primary text-on-primary sm:h-8 sm:w-8 md:h-9 md:w-9">
-                    <FileText className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-                  </span>
-                  <span className="text-[14px] font-bold tracking-tight sm:text-[15px] md:text-base">
-                    AksaraCV
-                  </span>
+                  <AksaraLogo size="responsive" />
                 </Link>
               </div>
 
