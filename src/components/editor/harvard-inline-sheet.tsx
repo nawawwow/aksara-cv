@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from "lucide-react";
 import {
+  getOrderedSectionKeys,
   getSectionLabels,
   isSectionVisible,
   type CvDocument,
@@ -11,6 +12,7 @@ import {
   type CvLocale,
   type CvOrganization,
   type CvProject,
+  type CvSectionKey,
 } from "@/lib/cv-schema";
 import { InlineText, InlineTextarea } from "./inline-fields";
 import type { AiRewriteTarget } from "./types";
@@ -444,11 +446,14 @@ export function HarvardInlineSheet({
     onUpdate({ skills: parsed });
   };
 
+  const orderedSections = getOrderedSectionKeys(doc);
+
   const paginationDepsKey = [
     doc.id,
     doc.updatedAt,
     doc.cvLocale,
     (doc.hiddenSections ?? []).join(","),
+    orderedSections.join(","),
     skillsText.length,
   ].join("|");
 
@@ -466,8 +471,6 @@ export function HarvardInlineSheet({
   const updateProjects = (projects: CvProject[]) => onUpdate({ projects });
   const updateEducations = (educations: CvEducation[]) => onUpdate({ educations });
   const updateOrganizations = (organizations: CvOrganization[]) => onUpdate({ organizations });
-
-  const renderSection = (visible: boolean, content: ReactNode) => (visible ? content : null);
 
   const certificationsList = doc.certifications.length > 0 ? doc.certifications : [""];
 
@@ -590,719 +593,769 @@ export function HarvardInlineSheet({
         </header>
 
         <div className="flex flex-col gap-3.5 text-[11.5px] leading-[1.45] text-black">
-          {/* 1. Professional Summary */}
-          {renderSection(
-            isSectionVisible(doc, "summary"),
-            <section aria-label={labels.summary} className="flex flex-col">
-              <HarvardSectionHeader title={labels.summary} />
-              <div data-cv-block="true">
-                <InlineTextarea
-                  label={labels.summary}
-                  value={doc.summary}
-                  onChange={(summary) => onUpdate({ summary })}
-                  placeholder={ph.summary}
-                  rows={1}
-                  className="text-[11.5px] leading-[1.45] text-black"
-                />
-              </div>
-            </section>
-          )}
+          {orderedSections.map((sectionKey: CvSectionKey) => {
+            if (!isSectionVisible(doc, sectionKey)) return null;
 
-          {/* 2. Work Experience */}
-          {renderSection(
-            isSectionVisible(doc, "experiences"),
-            <section aria-label={labels.experiences} className="flex flex-col">
-              <HarvardSectionHeader
-                title={labels.experiences}
-                addLabel={ph.addEntry}
-                onAdd={() =>
-                  updateExperiences([
-                    ...doc.experiences,
-                    {
-                      id: makeId("exp"),
-                      company: "",
-                      location: "",
-                      role: "",
-                      period: "",
-                      highlights: [""],
-                    },
-                  ])
-                }
-              />
-
-              <div className="flex flex-col gap-3">
-                {doc.experiences.map((exp, idx) => (
-                  <article
-                    key={exp.id}
-                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+            switch (sectionKey) {
+              case "summary":
+                return (
+                  <section
+                    key="summary"
+                    data-section-key="summary"
+                    aria-label={labels.summary}
+                    className="flex flex-col"
                   >
-                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
-                      <EntryControls
-                        index={idx}
-                        total={doc.experiences.length}
-                        label={`pengalaman ${idx + 1}`}
-                        addBulletLabel={ph.addBullet}
-                        controlScale={controlScale}
-                        onAddBullet={() =>
-                          updateExperiences(
-                            doc.experiences.map((item) =>
-                              item.id === exp.id
-                                ? { ...item, highlights: [...item.highlights, ""] }
-                                : item
-                            )
-                          )
-                        }
-                        onMoveUp={() => updateExperiences(moveItem(doc.experiences, idx, idx - 1))}
-                        onMoveDown={() =>
-                          updateExperiences(moveItem(doc.experiences, idx, idx + 1))
-                        }
-                        onDelete={() =>
-                          updateExperiences(doc.experiences.filter((item) => item.id !== exp.id))
-                        }
+                    <HarvardSectionHeader title={labels.summary} />
+                    <div data-cv-block="true">
+                      <InlineTextarea
+                        label={labels.summary}
+                        value={doc.summary}
+                        onChange={(summary) => onUpdate({ summary })}
+                        placeholder={ph.summary}
+                        rows={1}
+                        className="text-[11.5px] leading-[1.45] text-black"
                       />
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Perusahaan pengalaman ${idx + 1}`}
-                          value={exp.company}
-                          placeholder={ph.company}
-                          onChange={(company) =>
-                            updateExperiences(
-                              doc.experiences.map((item) =>
-                                item.id === exp.id ? { ...item, company } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[12px] leading-snug font-bold text-black"
-                        />
-                        <InlineText
-                          label={`Lokasi pengalaman ${idx + 1}`}
-                          value={exp.location ?? ""}
-                          placeholder={ph.location}
-                          onChange={(location) =>
-                            updateExperiences(
-                              doc.experiences.map((item) =>
-                                item.id === exp.id ? { ...item, location } : item
-                              )
-                            )
-                          }
-                          className="w-44 text-right text-[11px] leading-snug text-black"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Posisi pengalaman ${idx + 1}`}
-                          value={exp.role}
-                          placeholder={ph.role}
-                          onChange={(role) =>
-                            updateExperiences(
-                              doc.experiences.map((item) =>
-                                item.id === exp.id ? { ...item, role } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
-                        />
-                        <InlineText
-                          label={`Periode pengalaman ${idx + 1}`}
-                          value={exp.period}
-                          placeholder={ph.period}
-                          onChange={(period) =>
-                            updateExperiences(
-                              doc.experiences.map((item) =>
-                                item.id === exp.id ? { ...item, period } : item
-                              )
-                            )
-                          }
-                          className="w-40 text-right text-[11px] leading-snug text-black italic"
-                        />
-                      </div>
                     </div>
+                  </section>
+                );
 
-                    <BulletListEditor
-                      bullets={exp.highlights}
-                      placeholder={ph.expBullet}
-                      ariaPrefix={`Pengalaman ${idx + 1}`}
-                      aiEnabled={aiEnabled}
-                      controlScale={controlScale}
-                      onChange={(highlights) =>
-                        updateExperiences(
-                          doc.experiences.map((item) =>
-                            item.id === exp.id ? { ...item, highlights } : item
-                          )
-                        )
-                      }
-                      onRequestAi={(bulletIndex, rawText) =>
-                        onRequestAiRewrite({
-                          section: "experiences",
-                          itemId: exp.id,
-                          bulletIndex,
-                          role: exp.role || doc.headline || "Kandidat",
-                          rawText,
-                        })
+              case "experiences":
+                return (
+                  <section
+                    key="experiences"
+                    data-section-key="experiences"
+                    aria-label={labels.experiences}
+                    className="flex flex-col"
+                  >
+                    <HarvardSectionHeader
+                      title={labels.experiences}
+                      addLabel={ph.addEntry}
+                      onAdd={() =>
+                        updateExperiences([
+                          ...doc.experiences,
+                          {
+                            id: makeId("exp"),
+                            company: "",
+                            location: "",
+                            role: "",
+                            period: "",
+                            highlights: [""],
+                          },
+                        ])
                       }
                     />
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
 
-          {/* 3. Projects */}
-          {renderSection(
-            isSectionVisible(doc, "projects"),
-            <section aria-label={labels.projects} className="flex flex-col">
-              <HarvardSectionHeader
-                title={labels.projects}
-                addLabel={ph.addEntry}
-                onAdd={() =>
-                  updateProjects([
-                    ...(doc.projects ?? []),
-                    {
-                      id: makeId("proj"),
-                      name: "",
-                      role: "",
-                      context: "",
-                      period: "",
-                      highlights: [""],
-                    },
-                  ])
-                }
-              />
-
-              <div className="flex flex-col gap-3">
-                {(doc.projects ?? []).map((proj, idx) => (
-                  <article
-                    key={proj.id}
-                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
-                  >
-                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
-                      <EntryControls
-                        index={idx}
-                        total={(doc.projects ?? []).length}
-                        label={`proyek ${idx + 1}`}
-                        addBulletLabel={ph.addBullet}
-                        controlScale={controlScale}
-                        onAddBullet={() =>
-                          updateProjects(
-                            (doc.projects ?? []).map((item) =>
-                              item.id === proj.id
-                                ? { ...item, highlights: [...item.highlights, ""] }
-                                : item
-                            )
-                          )
-                        }
-                        onMoveUp={() => updateProjects(moveItem(doc.projects ?? [], idx, idx - 1))}
-                        onMoveDown={() =>
-                          updateProjects(moveItem(doc.projects ?? [], idx, idx + 1))
-                        }
-                        onDelete={() =>
-                          updateProjects((doc.projects ?? []).filter((item) => item.id !== proj.id))
-                        }
-                      />
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Nama proyek ${idx + 1}`}
-                          value={proj.name}
-                          placeholder={ph.projectName}
-                          onChange={(name) =>
-                            updateProjects(
-                              (doc.projects ?? []).map((item) =>
-                                item.id === proj.id ? { ...item, name } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[12px] leading-snug font-bold text-black"
-                        />
-                        <InlineText
-                          label={`Konteks proyek ${idx + 1}`}
-                          value={proj.context ?? ""}
-                          placeholder={ph.projectContext}
-                          onChange={(context) =>
-                            updateProjects(
-                              (doc.projects ?? []).map((item) =>
-                                item.id === proj.id ? { ...item, context } : item
-                              )
-                            )
-                          }
-                          className="w-44 text-right text-[11px] leading-snug text-black"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Peran proyek ${idx + 1}`}
-                          value={proj.role}
-                          placeholder={ph.projectRole}
-                          onChange={(role) =>
-                            updateProjects(
-                              (doc.projects ?? []).map((item) =>
-                                item.id === proj.id ? { ...item, role } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
-                        />
-                        <InlineText
-                          label={`Periode proyek ${idx + 1}`}
-                          value={proj.period}
-                          placeholder={ph.period}
-                          onChange={(period) =>
-                            updateProjects(
-                              (doc.projects ?? []).map((item) =>
-                                item.id === proj.id ? { ...item, period } : item
-                              )
-                            )
-                          }
-                          className="w-40 text-right text-[11px] leading-snug text-black italic"
-                        />
-                      </div>
-                    </div>
-
-                    <BulletListEditor
-                      bullets={proj.highlights}
-                      placeholder={ph.projectBullet}
-                      ariaPrefix={`Proyek ${idx + 1}`}
-                      aiEnabled={aiEnabled}
-                      controlScale={controlScale}
-                      onChange={(highlights) =>
-                        updateProjects(
-                          (doc.projects ?? []).map((item) =>
-                            item.id === proj.id ? { ...item, highlights } : item
-                          )
-                        )
-                      }
-                      onRequestAi={(bulletIndex, rawText) =>
-                        onRequestAiRewrite({
-                          section: "projects",
-                          itemId: proj.id,
-                          bulletIndex,
-                          role: proj.role || proj.name || "Project Engineer",
-                          rawText,
-                        })
-                      }
-                    />
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* 4. Education */}
-          {renderSection(
-            isSectionVisible(doc, "educations"),
-            <section aria-label={labels.educations} className="flex flex-col">
-              <HarvardSectionHeader
-                title={labels.educations}
-                addLabel={ph.addEntry}
-                onAdd={() =>
-                  updateEducations([
-                    ...doc.educations,
-                    {
-                      id: makeId("edu"),
-                      institution: "",
-                      degree: "",
-                      fieldOfStudy: "",
-                      location: "",
-                      period: "",
-                      gpa: "",
-                      highlights: [""],
-                    },
-                  ])
-                }
-              />
-
-              <div className="flex flex-col gap-2.5">
-                {doc.educations.map((edu, idx) => {
-                  const degreeChars = Math.min(
-                    Math.max((edu.degree || ph.degree).length + 2, 4),
-                    18
-                  );
-                  const gpaChars = Math.min(Math.max((edu.gpa || ph.gpa).length + 2, 9), 20);
-                  const eduPeriodChars = Math.min(
-                    Math.max((edu.period || ph.period).length + 2, 11),
-                    24
-                  );
-
-                  return (
-                    <article
-                      key={edu.id}
-                      className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
-                    >
-                      <div data-cv-block="true" data-keep-with-next="true" className="relative">
-                        <EntryControls
-                          index={idx}
-                          total={doc.educations.length}
-                          label={`pendidikan ${idx + 1}`}
-                          addBulletLabel={ph.addBullet}
-                          controlScale={controlScale}
-                          onAddBullet={() =>
-                            updateEducations(
-                              doc.educations.map((item) =>
-                                item.id === edu.id
-                                  ? {
-                                      ...item,
-                                      highlights: [
-                                        ...(item.highlights && item.highlights.length > 0
-                                          ? item.highlights
-                                          : [""]),
-                                        "",
-                                      ],
-                                    }
-                                  : item
-                              )
-                            )
-                          }
-                          onMoveUp={() => updateEducations(moveItem(doc.educations, idx, idx - 1))}
-                          onMoveDown={() =>
-                            updateEducations(moveItem(doc.educations, idx, idx + 1))
-                          }
-                          onDelete={() =>
-                            updateEducations(doc.educations.filter((item) => item.id !== edu.id))
-                          }
-                        />
-
-                        <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                          <InlineText
-                            label={`Institusi pendidikan ${idx + 1}`}
-                            value={edu.institution}
-                            placeholder={ph.institution}
-                            onChange={(institution) =>
-                              updateEducations(
-                                doc.educations.map((item) =>
-                                  item.id === edu.id ? { ...item, institution } : item
-                                )
-                              )
-                            }
-                            className="w-full text-[12px] leading-snug font-bold text-black"
-                          />
-                          <InlineText
-                            label={`Lokasi pendidikan ${idx + 1}`}
-                            value={edu.location ?? ""}
-                            placeholder={ph.location}
-                            onChange={(location) =>
-                              updateEducations(
-                                doc.educations.map((item) =>
-                                  item.id === edu.id ? { ...item, location } : item
-                                )
-                              )
-                            }
-                            className="w-44 text-right text-[11px] leading-snug text-black"
-                          />
-                        </div>
-
-                        <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                          <div className="flex flex-wrap items-baseline gap-0.5">
-                            <InlineText
-                              label={`Jenjang pendidikan ${idx + 1}`}
-                              value={edu.degree}
-                              placeholder={ph.degree}
-                              style={{ width: `${degreeChars}ch`, maxWidth: "100%" }}
-                              onChange={(degree) =>
-                                updateEducations(
-                                  doc.educations.map((item) =>
-                                    item.id === edu.id ? { ...item, degree } : item
-                                  )
-                                )
-                              }
-                              className="text-[11.5px] leading-snug font-semibold text-black italic"
-                            />
-                            <InlineText
-                              label={`Jurusan pendidikan ${idx + 1}`}
-                              value={edu.fieldOfStudy ?? ""}
-                              placeholder={ph.fieldOfStudy}
-                              onChange={(fieldOfStudy) =>
-                                updateEducations(
-                                  doc.educations.map((item) =>
-                                    item.id === edu.id ? { ...item, fieldOfStudy } : item
-                                  )
-                                )
-                              }
-                              className="min-w-[140px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
-                            />
-                          </div>
-
-                          <div className="flex items-baseline justify-end gap-1">
-                            <InlineText
-                              label={`IPK pendidikan ${idx + 1}`}
-                              value={edu.gpa ?? ""}
-                              placeholder={ph.gpa}
-                              style={{ width: `${gpaChars}ch`, maxWidth: "100%" }}
-                              onChange={(gpa) =>
-                                updateEducations(
-                                  doc.educations.map((item) =>
-                                    item.id === edu.id ? { ...item, gpa } : item
-                                  )
-                                )
-                              }
-                              className="text-right text-[11px] leading-snug text-black italic"
-                            />
-                            <span aria-hidden="true" className="text-[11px] text-secondary">
-                              ·
-                            </span>
-                            <InlineText
-                              label={`Periode pendidikan ${idx + 1}`}
-                              value={edu.period}
-                              placeholder={ph.period}
-                              style={{ width: `${eduPeriodChars}ch`, maxWidth: "100%" }}
-                              onChange={(period) =>
-                                updateEducations(
-                                  doc.educations.map((item) =>
-                                    item.id === edu.id ? { ...item, period } : item
-                                  )
-                                )
-                              }
-                              className="text-right text-[11px] leading-snug text-black italic"
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <BulletListEditor
-                        bullets={
-                          edu.highlights && edu.highlights.length > 0 ? edu.highlights : [""]
-                        }
-                        placeholder={ph.eduHighlight}
-                        ariaPrefix={`Pendidikan ${idx + 1}`}
-                        controlScale={controlScale}
-                        onChange={(highlights) =>
-                          updateEducations(
-                            doc.educations.map((item) =>
-                              item.id === edu.id ? { ...item, highlights } : item
-                            )
-                          )
-                        }
-                      />
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* 5. Leadership & Organizations */}
-          {renderSection(
-            isSectionVisible(doc, "organizations"),
-            <section aria-label={labels.organizations} className="flex flex-col">
-              <HarvardSectionHeader
-                title={labels.organizations}
-                addLabel={ph.addEntry}
-                onAdd={() =>
-                  updateOrganizations([
-                    ...doc.organizations,
-                    {
-                      id: makeId("org"),
-                      organization: "",
-                      location: "",
-                      role: "",
-                      period: "",
-                      highlights: [""],
-                    },
-                  ])
-                }
-              />
-
-              <div className="flex flex-col gap-3">
-                {doc.organizations.map((org, idx) => (
-                  <article
-                    key={org.id}
-                    className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
-                  >
-                    <div data-cv-block="true" data-keep-with-next="true" className="relative">
-                      <EntryControls
-                        index={idx}
-                        total={doc.organizations.length}
-                        label={`organisasi ${idx + 1}`}
-                        addBulletLabel={ph.addBullet}
-                        controlScale={controlScale}
-                        onAddBullet={() =>
-                          updateOrganizations(
-                            doc.organizations.map((item) =>
-                              item.id === org.id
-                                ? { ...item, highlights: [...item.highlights, ""] }
-                                : item
-                            )
-                          )
-                        }
-                        onMoveUp={() =>
-                          updateOrganizations(moveItem(doc.organizations, idx, idx - 1))
-                        }
-                        onMoveDown={() =>
-                          updateOrganizations(moveItem(doc.organizations, idx, idx + 1))
-                        }
-                        onDelete={() =>
-                          updateOrganizations(
-                            doc.organizations.filter((item) => item.id !== org.id)
-                          )
-                        }
-                      />
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Nama organisasi ${idx + 1}`}
-                          value={org.organization}
-                          placeholder={ph.organization}
-                          onChange={(organization) =>
-                            updateOrganizations(
-                              doc.organizations.map((item) =>
-                                item.id === org.id ? { ...item, organization } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[12px] leading-snug font-bold text-black"
-                        />
-                        <InlineText
-                          label={`Lokasi organisasi ${idx + 1}`}
-                          value={org.location ?? ""}
-                          placeholder={ph.location}
-                          onChange={(location) =>
-                            updateOrganizations(
-                              doc.organizations.map((item) =>
-                                item.id === org.id ? { ...item, location } : item
-                              )
-                            )
-                          }
-                          className="w-44 text-right text-[11px] leading-snug text-black"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                        <InlineText
-                          label={`Peran organisasi ${idx + 1}`}
-                          value={org.role}
-                          placeholder={ph.orgRole}
-                          onChange={(role) =>
-                            updateOrganizations(
-                              doc.organizations.map((item) =>
-                                item.id === org.id ? { ...item, role } : item
-                              )
-                            )
-                          }
-                          className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
-                        />
-                        <InlineText
-                          label={`Periode organisasi ${idx + 1}`}
-                          value={org.period}
-                          placeholder={ph.period}
-                          onChange={(period) =>
-                            updateOrganizations(
-                              doc.organizations.map((item) =>
-                                item.id === org.id ? { ...item, period } : item
-                              )
-                            )
-                          }
-                          className="w-40 text-right text-[11px] leading-snug text-black italic"
-                        />
-                      </div>
-                    </div>
-
-                    <BulletListEditor
-                      bullets={org.highlights}
-                      placeholder={ph.orgBullet}
-                      ariaPrefix={`Organisasi ${idx + 1}`}
-                      aiEnabled={aiEnabled}
-                      controlScale={controlScale}
-                      onChange={(highlights) =>
-                        updateOrganizations(
-                          doc.organizations.map((item) =>
-                            item.id === org.id ? { ...item, highlights } : item
-                          )
-                        )
-                      }
-                      onRequestAi={(bulletIndex, rawText) =>
-                        onRequestAiRewrite({
-                          section: "organizations",
-                          itemId: org.id,
-                          bulletIndex,
-                          role: org.role || org.organization || "Pengurus Organisasi",
-                          rawText,
-                        })
-                      }
-                    />
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* 6. Skills (Plain-Text Harvard Comma-Separated) */}
-          {renderSection(
-            isSectionVisible(doc, "skills"),
-            <section aria-label={labels.skills} className="flex flex-col">
-              <HarvardSectionHeader title={labels.skills} />
-              <div data-cv-block="true">
-                <InlineTextarea
-                  label={labels.skills}
-                  value={skillsText}
-                  onChange={handleSkillsChange}
-                  placeholder={ph.skills}
-                  rows={1}
-                  className="text-[11.5px] leading-[1.45] text-black"
-                />
-              </div>
-            </section>
-          )}
-
-          {/* 7. Certifications */}
-          {renderSection(
-            isSectionVisible(doc, "certifications"),
-            <section aria-label={labels.certifications} className="flex flex-col">
-              <HarvardSectionHeader
-                title={labels.certifications}
-                addLabel={ph.addEntry}
-                onAdd={() => onUpdate({ certifications: [...certificationsList, ""] })}
-              />
-              <ul className="ml-4 list-disc space-y-0.5 text-[11.5px] leading-[1.45] text-black">
-                {certificationsList.map((cert, idx) => (
-                  <li key={`cert-${idx}`} data-cv-block="true" className="group/cert">
-                    <div className="relative">
-                      <InlineText
-                        inputRef={(el) => {
-                          certRefs.current[idx] = el;
-                        }}
-                        label={`Sertifikasi ${idx + 1}`}
-                        value={cert}
-                        placeholder={ph.certification}
-                        onKeyDown={(e) => handleCertKeyDown(e, idx)}
-                        onChange={(val) => {
-                          onUpdate({
-                            certifications: certificationsList.map((item, i) =>
-                              i === idx ? val : item
-                            ),
-                          });
-                        }}
-                        className="w-full text-[11.5px] leading-[1.45] text-black"
-                      />
-                      {certificationsList.length > 1 ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdate({
-                              certifications: certificationsList.filter((_, i) => i !== idx),
-                            })
-                          }
-                          style={
-                            controlScale > 1
-                              ? {
-                                  transform: `scale(${controlScale})`,
-                                  transformOrigin: "top right",
-                                }
-                              : undefined
-                          }
-                          aria-label={`Hapus sertifikasi ${idx + 1}`}
-                          className="no-print pointer-events-none absolute top-0 right-0 z-20 inline-flex h-6 w-6 items-center justify-center rounded-sm bg-surface/95 text-secondary opacity-0 shadow-xs transition-opacity group-focus-within/cert:pointer-events-auto group-focus-within/cert:opacity-100 group-hover/cert:pointer-events-auto group-hover/cert:opacity-100 hover:bg-error/10 hover:text-error"
+                    <div className="flex flex-col gap-3">
+                      {doc.experiences.map((exp, idx) => (
+                        <article
+                          key={exp.id}
+                          className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
                         >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      ) : null}
+                          <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                            <EntryControls
+                              index={idx}
+                              total={doc.experiences.length}
+                              label={`pengalaman ${idx + 1}`}
+                              addBulletLabel={ph.addBullet}
+                              controlScale={controlScale}
+                              onAddBullet={() =>
+                                updateExperiences(
+                                  doc.experiences.map((item) =>
+                                    item.id === exp.id
+                                      ? { ...item, highlights: [...item.highlights, ""] }
+                                      : item
+                                  )
+                                )
+                              }
+                              onMoveUp={() =>
+                                updateExperiences(moveItem(doc.experiences, idx, idx - 1))
+                              }
+                              onMoveDown={() =>
+                                updateExperiences(moveItem(doc.experiences, idx, idx + 1))
+                              }
+                              onDelete={() =>
+                                updateExperiences(
+                                  doc.experiences.filter((item) => item.id !== exp.id)
+                                )
+                              }
+                            />
+
+                            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                              <InlineText
+                                label={`Perusahaan pengalaman ${idx + 1}`}
+                                value={exp.company}
+                                placeholder={ph.company}
+                                onChange={(company) =>
+                                  updateExperiences(
+                                    doc.experiences.map((item) =>
+                                      item.id === exp.id ? { ...item, company } : item
+                                    )
+                                  )
+                                }
+                                className="w-full text-[12px] leading-snug font-bold text-black"
+                              />
+                              <InlineText
+                                label={`Lokasi pengalaman ${idx + 1}`}
+                                value={exp.location ?? ""}
+                                placeholder={ph.location}
+                                onChange={(location) =>
+                                  updateExperiences(
+                                    doc.experiences.map((item) =>
+                                      item.id === exp.id ? { ...item, location } : item
+                                    )
+                                  )
+                                }
+                                className="w-44 text-right text-[11px] leading-snug text-black"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                              <InlineText
+                                label={`Posisi pengalaman ${idx + 1}`}
+                                value={exp.role}
+                                placeholder={ph.role}
+                                onChange={(role) =>
+                                  updateExperiences(
+                                    doc.experiences.map((item) =>
+                                      item.id === exp.id ? { ...item, role } : item
+                                    )
+                                  )
+                                }
+                                className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
+                              />
+                              <InlineText
+                                label={`Periode pengalaman ${idx + 1}`}
+                                value={exp.period}
+                                placeholder={ph.period}
+                                onChange={(period) =>
+                                  updateExperiences(
+                                    doc.experiences.map((item) =>
+                                      item.id === exp.id ? { ...item, period } : item
+                                    )
+                                  )
+                                }
+                                className="w-40 text-right text-[11px] leading-snug text-black italic"
+                              />
+                            </div>
+                          </div>
+
+                          <BulletListEditor
+                            bullets={exp.highlights}
+                            placeholder={ph.expBullet}
+                            ariaPrefix={`Pengalaman ${idx + 1}`}
+                            aiEnabled={aiEnabled}
+                            controlScale={controlScale}
+                            onChange={(highlights) =>
+                              updateExperiences(
+                                doc.experiences.map((item) =>
+                                  item.id === exp.id ? { ...item, highlights } : item
+                                )
+                              )
+                            }
+                            onRequestAi={(bulletIndex, rawText) =>
+                              onRequestAiRewrite({
+                                section: "experiences",
+                                itemId: exp.id,
+                                bulletIndex,
+                                role: exp.role || doc.headline || "Kandidat",
+                                rawText,
+                              })
+                            }
+                          />
+                        </article>
+                      ))}
                     </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+                  </section>
+                );
+
+              case "projects":
+                return (
+                  <section
+                    key="projects"
+                    data-section-key="projects"
+                    aria-label={labels.projects}
+                    className="flex flex-col"
+                  >
+                    <HarvardSectionHeader
+                      title={labels.projects}
+                      addLabel={ph.addEntry}
+                      onAdd={() =>
+                        updateProjects([
+                          ...(doc.projects ?? []),
+                          {
+                            id: makeId("proj"),
+                            name: "",
+                            role: "",
+                            context: "",
+                            period: "",
+                            highlights: [""],
+                          },
+                        ])
+                      }
+                    />
+
+                    <div className="flex flex-col gap-3">
+                      {(doc.projects ?? []).map((proj, idx) => (
+                        <article
+                          key={proj.id}
+                          className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                        >
+                          <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                            <EntryControls
+                              index={idx}
+                              total={(doc.projects ?? []).length}
+                              label={`proyek ${idx + 1}`}
+                              addBulletLabel={ph.addBullet}
+                              controlScale={controlScale}
+                              onAddBullet={() =>
+                                updateProjects(
+                                  (doc.projects ?? []).map((item) =>
+                                    item.id === proj.id
+                                      ? { ...item, highlights: [...item.highlights, ""] }
+                                      : item
+                                  )
+                                )
+                              }
+                              onMoveUp={() =>
+                                updateProjects(moveItem(doc.projects ?? [], idx, idx - 1))
+                              }
+                              onMoveDown={() =>
+                                updateProjects(moveItem(doc.projects ?? [], idx, idx + 1))
+                              }
+                              onDelete={() =>
+                                updateProjects(
+                                  (doc.projects ?? []).filter((item) => item.id !== proj.id)
+                                )
+                              }
+                            />
+
+                            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                              <InlineText
+                                label={`Nama proyek ${idx + 1}`}
+                                value={proj.name}
+                                placeholder={ph.projectName}
+                                onChange={(name) =>
+                                  updateProjects(
+                                    (doc.projects ?? []).map((item) =>
+                                      item.id === proj.id ? { ...item, name } : item
+                                    )
+                                  )
+                                }
+                                className="w-full text-[12px] leading-snug font-bold text-black"
+                              />
+                              <InlineText
+                                label={`Konteks proyek ${idx + 1}`}
+                                value={proj.context ?? ""}
+                                placeholder={ph.projectContext}
+                                onChange={(context) =>
+                                  updateProjects(
+                                    (doc.projects ?? []).map((item) =>
+                                      item.id === proj.id ? { ...item, context } : item
+                                    )
+                                  )
+                                }
+                                className="w-44 text-right text-[11px] leading-snug text-black"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                              <InlineText
+                                label={`Peran proyek ${idx + 1}`}
+                                value={proj.role}
+                                placeholder={ph.projectRole}
+                                onChange={(role) =>
+                                  updateProjects(
+                                    (doc.projects ?? []).map((item) =>
+                                      item.id === proj.id ? { ...item, role } : item
+                                    )
+                                  )
+                                }
+                                className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
+                              />
+                              <InlineText
+                                label={`Periode proyek ${idx + 1}`}
+                                value={proj.period}
+                                placeholder={ph.period}
+                                onChange={(period) =>
+                                  updateProjects(
+                                    (doc.projects ?? []).map((item) =>
+                                      item.id === proj.id ? { ...item, period } : item
+                                    )
+                                  )
+                                }
+                                className="w-40 text-right text-[11px] leading-snug text-black italic"
+                              />
+                            </div>
+                          </div>
+
+                          <BulletListEditor
+                            bullets={proj.highlights}
+                            placeholder={ph.projectBullet}
+                            ariaPrefix={`Proyek ${idx + 1}`}
+                            aiEnabled={aiEnabled}
+                            controlScale={controlScale}
+                            onChange={(highlights) =>
+                              updateProjects(
+                                (doc.projects ?? []).map((item) =>
+                                  item.id === proj.id ? { ...item, highlights } : item
+                                )
+                              )
+                            }
+                            onRequestAi={(bulletIndex, rawText) =>
+                              onRequestAiRewrite({
+                                section: "projects",
+                                itemId: proj.id,
+                                bulletIndex,
+                                role: proj.role || proj.name || "Project Engineer",
+                                rawText,
+                              })
+                            }
+                          />
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                );
+
+              case "educations":
+                return (
+                  <section
+                    key="educations"
+                    data-section-key="educations"
+                    aria-label={labels.educations}
+                    className="flex flex-col"
+                  >
+                    <HarvardSectionHeader
+                      title={labels.educations}
+                      addLabel={ph.addEntry}
+                      onAdd={() =>
+                        updateEducations([
+                          ...doc.educations,
+                          {
+                            id: makeId("edu"),
+                            institution: "",
+                            degree: "",
+                            fieldOfStudy: "",
+                            location: "",
+                            period: "",
+                            gpa: "",
+                            highlights: [""],
+                          },
+                        ])
+                      }
+                    />
+
+                    <div className="flex flex-col gap-2.5">
+                      {doc.educations.map((edu, idx) => {
+                        const degreeChars = Math.min(
+                          Math.max((edu.degree || ph.degree).length + 2, 4),
+                          18
+                        );
+                        const gpaChars = Math.min(Math.max((edu.gpa || ph.gpa).length + 2, 9), 20);
+                        const eduPeriodChars = Math.min(
+                          Math.max((edu.period || ph.period).length + 2, 11),
+                          24
+                        );
+
+                        return (
+                          <article
+                            key={edu.id}
+                            className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                          >
+                            <div
+                              data-cv-block="true"
+                              data-keep-with-next="true"
+                              className="relative"
+                            >
+                              <EntryControls
+                                index={idx}
+                                total={doc.educations.length}
+                                label={`pendidikan ${idx + 1}`}
+                                addBulletLabel={ph.addBullet}
+                                controlScale={controlScale}
+                                onAddBullet={() =>
+                                  updateEducations(
+                                    doc.educations.map((item) =>
+                                      item.id === edu.id
+                                        ? {
+                                            ...item,
+                                            highlights: [
+                                              ...(item.highlights && item.highlights.length > 0
+                                                ? item.highlights
+                                                : [""]),
+                                              "",
+                                            ],
+                                          }
+                                        : item
+                                    )
+                                  )
+                                }
+                                onMoveUp={() =>
+                                  updateEducations(moveItem(doc.educations, idx, idx - 1))
+                                }
+                                onMoveDown={() =>
+                                  updateEducations(moveItem(doc.educations, idx, idx + 1))
+                                }
+                                onDelete={() =>
+                                  updateEducations(
+                                    doc.educations.filter((item) => item.id !== edu.id)
+                                  )
+                                }
+                              />
+
+                              <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                                <InlineText
+                                  label={`Institusi pendidikan ${idx + 1}`}
+                                  value={edu.institution}
+                                  placeholder={ph.institution}
+                                  onChange={(institution) =>
+                                    updateEducations(
+                                      doc.educations.map((item) =>
+                                        item.id === edu.id ? { ...item, institution } : item
+                                      )
+                                    )
+                                  }
+                                  className="w-full text-[12px] leading-snug font-bold text-black"
+                                />
+                                <InlineText
+                                  label={`Lokasi pendidikan ${idx + 1}`}
+                                  value={edu.location ?? ""}
+                                  placeholder={ph.location}
+                                  onChange={(location) =>
+                                    updateEducations(
+                                      doc.educations.map((item) =>
+                                        item.id === edu.id ? { ...item, location } : item
+                                      )
+                                    )
+                                  }
+                                  className="w-44 text-right text-[11px] leading-snug text-black"
+                                />
+                              </div>
+
+                              <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                                <div className="flex flex-wrap items-baseline gap-0.5">
+                                  <InlineText
+                                    label={`Jenjang pendidikan ${idx + 1}`}
+                                    value={edu.degree}
+                                    placeholder={ph.degree}
+                                    style={{ width: `${degreeChars}ch`, maxWidth: "100%" }}
+                                    onChange={(degree) =>
+                                      updateEducations(
+                                        doc.educations.map((item) =>
+                                          item.id === edu.id ? { ...item, degree } : item
+                                        )
+                                      )
+                                    }
+                                    className="text-[11.5px] leading-snug font-semibold text-black italic"
+                                  />
+                                  <InlineText
+                                    label={`Jurusan pendidikan ${idx + 1}`}
+                                    value={edu.fieldOfStudy ?? ""}
+                                    placeholder={ph.fieldOfStudy}
+                                    onChange={(fieldOfStudy) =>
+                                      updateEducations(
+                                        doc.educations.map((item) =>
+                                          item.id === edu.id ? { ...item, fieldOfStudy } : item
+                                        )
+                                      )
+                                    }
+                                    className="min-w-[140px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
+                                  />
+                                </div>
+
+                                <div className="flex items-baseline justify-end gap-1">
+                                  <InlineText
+                                    label={`IPK pendidikan ${idx + 1}`}
+                                    value={edu.gpa ?? ""}
+                                    placeholder={ph.gpa}
+                                    style={{ width: `${gpaChars}ch`, maxWidth: "100%" }}
+                                    onChange={(gpa) =>
+                                      updateEducations(
+                                        doc.educations.map((item) =>
+                                          item.id === edu.id ? { ...item, gpa } : item
+                                        )
+                                      )
+                                    }
+                                    className="text-right text-[11px] leading-snug text-black italic"
+                                  />
+                                  <span aria-hidden="true" className="text-[11px] text-secondary">
+                                    ·
+                                  </span>
+                                  <InlineText
+                                    label={`Periode pendidikan ${idx + 1}`}
+                                    value={edu.period}
+                                    placeholder={ph.period}
+                                    style={{ width: `${eduPeriodChars}ch`, maxWidth: "100%" }}
+                                    onChange={(period) =>
+                                      updateEducations(
+                                        doc.educations.map((item) =>
+                                          item.id === edu.id ? { ...item, period } : item
+                                        )
+                                      )
+                                    }
+                                    className="text-right text-[11px] leading-snug text-black italic"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            <BulletListEditor
+                              bullets={
+                                edu.highlights && edu.highlights.length > 0 ? edu.highlights : [""]
+                              }
+                              placeholder={ph.eduHighlight}
+                              ariaPrefix={`Pendidikan ${idx + 1}`}
+                              controlScale={controlScale}
+                              onChange={(highlights) =>
+                                updateEducations(
+                                  doc.educations.map((item) =>
+                                    item.id === edu.id ? { ...item, highlights } : item
+                                  )
+                                )
+                              }
+                            />
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+
+              case "organizations":
+                return (
+                  <section
+                    key="organizations"
+                    data-section-key="organizations"
+                    aria-label={labels.organizations}
+                    className="flex flex-col"
+                  >
+                    <HarvardSectionHeader
+                      title={labels.organizations}
+                      addLabel={ph.addEntry}
+                      onAdd={() =>
+                        updateOrganizations([
+                          ...doc.organizations,
+                          {
+                            id: makeId("org"),
+                            organization: "",
+                            location: "",
+                            role: "",
+                            period: "",
+                            highlights: [""],
+                          },
+                        ])
+                      }
+                    />
+
+                    <div className="flex flex-col gap-3">
+                      {doc.organizations.map((org, idx) => (
+                        <article
+                          key={org.id}
+                          className="group/entry relative flex flex-col rounded-sm transition-shadow hover:ring-1 hover:ring-outline/80 hover:ring-offset-2"
+                        >
+                          <div data-cv-block="true" data-keep-with-next="true" className="relative">
+                            <EntryControls
+                              index={idx}
+                              total={doc.organizations.length}
+                              label={`organisasi ${idx + 1}`}
+                              addBulletLabel={ph.addBullet}
+                              controlScale={controlScale}
+                              onAddBullet={() =>
+                                updateOrganizations(
+                                  doc.organizations.map((item) =>
+                                    item.id === org.id
+                                      ? { ...item, highlights: [...item.highlights, ""] }
+                                      : item
+                                  )
+                                )
+                              }
+                              onMoveUp={() =>
+                                updateOrganizations(moveItem(doc.organizations, idx, idx - 1))
+                              }
+                              onMoveDown={() =>
+                                updateOrganizations(moveItem(doc.organizations, idx, idx + 1))
+                              }
+                              onDelete={() =>
+                                updateOrganizations(
+                                  doc.organizations.filter((item) => item.id !== org.id)
+                                )
+                              }
+                            />
+
+                            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                              <InlineText
+                                label={`Nama organisasi ${idx + 1}`}
+                                value={org.organization}
+                                placeholder={ph.organization}
+                                onChange={(organization) =>
+                                  updateOrganizations(
+                                    doc.organizations.map((item) =>
+                                      item.id === org.id ? { ...item, organization } : item
+                                    )
+                                  )
+                                }
+                                className="w-full text-[12px] leading-snug font-bold text-black"
+                              />
+                              <InlineText
+                                label={`Lokasi organisasi ${idx + 1}`}
+                                value={org.location ?? ""}
+                                placeholder={ph.location}
+                                onChange={(location) =>
+                                  updateOrganizations(
+                                    doc.organizations.map((item) =>
+                                      item.id === org.id ? { ...item, location } : item
+                                    )
+                                  )
+                                }
+                                className="w-44 text-right text-[11px] leading-snug text-black"
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
+                              <InlineText
+                                label={`Peran organisasi ${idx + 1}`}
+                                value={org.role}
+                                placeholder={ph.orgRole}
+                                onChange={(role) =>
+                                  updateOrganizations(
+                                    doc.organizations.map((item) =>
+                                      item.id === org.id ? { ...item, role } : item
+                                    )
+                                  )
+                                }
+                                className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
+                              />
+                              <InlineText
+                                label={`Periode organisasi ${idx + 1}`}
+                                value={org.period}
+                                placeholder={ph.period}
+                                onChange={(period) =>
+                                  updateOrganizations(
+                                    doc.organizations.map((item) =>
+                                      item.id === org.id ? { ...item, period } : item
+                                    )
+                                  )
+                                }
+                                className="w-40 text-right text-[11px] leading-snug text-black italic"
+                              />
+                            </div>
+                          </div>
+
+                          <BulletListEditor
+                            bullets={org.highlights}
+                            placeholder={ph.orgBullet}
+                            ariaPrefix={`Organisasi ${idx + 1}`}
+                            aiEnabled={aiEnabled}
+                            controlScale={controlScale}
+                            onChange={(highlights) =>
+                              updateOrganizations(
+                                doc.organizations.map((item) =>
+                                  item.id === org.id ? { ...item, highlights } : item
+                                )
+                              )
+                            }
+                            onRequestAi={(bulletIndex, rawText) =>
+                              onRequestAiRewrite({
+                                section: "organizations",
+                                itemId: org.id,
+                                bulletIndex,
+                                role: org.role || org.organization || "Pengurus Organisasi",
+                                rawText,
+                              })
+                            }
+                          />
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                );
+
+              case "skills":
+                return (
+                  <section
+                    key="skills"
+                    data-section-key="skills"
+                    aria-label={labels.skills}
+                    className="flex flex-col"
+                  >
+                    <HarvardSectionHeader title={labels.skills} />
+                    <div data-cv-block="true">
+                      <InlineTextarea
+                        label={labels.skills}
+                        value={skillsText}
+                        onChange={handleSkillsChange}
+                        placeholder={ph.skills}
+                        rows={1}
+                        className="text-[11.5px] leading-[1.45] text-black"
+                      />
+                    </div>
+                  </section>
+                );
+
+              case "certifications":
+                return (
+                  <section
+                    key="certifications"
+                    data-section-key="certifications"
+                    aria-label={labels.certifications}
+                    className="flex flex-col"
+                  >
+                    <HarvardSectionHeader
+                      title={labels.certifications}
+                      addLabel={ph.addEntry}
+                      onAdd={() => onUpdate({ certifications: [...certificationsList, ""] })}
+                    />
+                    <ul className="ml-4 list-disc space-y-0.5 text-[11.5px] leading-[1.45] text-black">
+                      {certificationsList.map((cert, idx) => (
+                        <li key={`cert-${idx}`} data-cv-block="true" className="group/cert">
+                          <div className="relative">
+                            <InlineText
+                              inputRef={(el) => {
+                                certRefs.current[idx] = el;
+                              }}
+                              label={`Sertifikasi ${idx + 1}`}
+                              value={cert}
+                              placeholder={ph.certification}
+                              onKeyDown={(e) => handleCertKeyDown(e, idx)}
+                              onChange={(val) => {
+                                onUpdate({
+                                  certifications: certificationsList.map((item, i) =>
+                                    i === idx ? val : item
+                                  ),
+                                });
+                              }}
+                              className="w-full text-[11.5px] leading-[1.45] text-black"
+                            />
+                            {certificationsList.length > 1 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdate({
+                                    certifications: certificationsList.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                style={
+                                  controlScale > 1
+                                    ? {
+                                        transform: `scale(${controlScale})`,
+                                        transformOrigin: "top right",
+                                      }
+                                    : undefined
+                                }
+                                aria-label={`Hapus sertifikasi ${idx + 1}`}
+                                className="no-print pointer-events-none absolute top-0 right-0 z-20 inline-flex h-6 w-6 items-center justify-center rounded-sm bg-surface/95 text-secondary opacity-0 shadow-xs transition-opacity group-focus-within/cert:pointer-events-auto group-focus-within/cert:opacity-100 group-hover/cert:pointer-events-auto group-hover/cert:opacity-100 hover:bg-error/10 hover:text-error"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+            }
+          })}
         </div>
       </div>
     </div>

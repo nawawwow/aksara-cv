@@ -1,5 +1,10 @@
 import { AlignmentType, BorderStyle, Document, Packer, Paragraph, TextRun } from "docx";
-import { getSectionLabels, sanitizeCvForExport, type CvDocument } from "./cv-schema";
+import {
+  getOrderedSectionKeys,
+  getSectionLabels,
+  sanitizeCvForExport,
+  type CvDocument,
+} from "./cv-schema";
 
 /**
  * Sanitizes a user's full name into a safe ASCII .docx download filename.
@@ -179,95 +184,128 @@ export async function buildCvDocxBuffer(rawDoc: CvDocument): Promise<Buffer> {
     );
   }
 
-  if (doc.summary) {
-    children.push(createSectionHeading(labels.summary));
-    children.push(
-      new Paragraph({
-        spacing: { after: 100 },
-        children: [
-          new TextRun({
-            text: doc.summary,
-            size: 20,
-            color: "000000",
-          }),
-        ],
-      })
-    );
-  }
+  const orderedSections = getOrderedSectionKeys(doc);
 
-  if (doc.experiences.length > 0) {
-    children.push(createSectionHeading(labels.experiences));
-    for (const exp of doc.experiences) {
-      children.push(
-        ...createTwoRowHarvardEntry(exp.company, exp.location ?? "", exp.role, exp.period)
-      );
-      for (const bullet of exp.highlights) {
-        children.push(createBulletParagraph(bullet));
-      }
-    }
-  }
+  for (const sectionKey of orderedSections) {
+    switch (sectionKey) {
+      case "summary":
+        if (doc.summary) {
+          children.push(createSectionHeading(labels.summary));
+          children.push(
+            new Paragraph({
+              spacing: { after: 100 },
+              children: [
+                new TextRun({
+                  text: doc.summary,
+                  size: 20,
+                  color: "000000",
+                }),
+              ],
+            })
+          );
+        }
+        break;
 
-  if (doc.projects.length > 0) {
-    children.push(createSectionHeading(labels.projects));
-    for (const proj of doc.projects) {
-      children.push(
-        ...createTwoRowHarvardEntry(proj.name, proj.context ?? "", proj.role, proj.period)
-      );
-      for (const bullet of proj.highlights) {
-        children.push(createBulletParagraph(bullet));
-      }
-    }
-  }
+      case "experiences":
+        if (doc.experiences.length > 0) {
+          children.push(createSectionHeading(labels.experiences));
+          for (const exp of doc.experiences) {
+            children.push(
+              ...createTwoRowHarvardEntry(exp.company, exp.location ?? "", exp.role, exp.period)
+            );
+            for (const bullet of exp.highlights) {
+              children.push(createBulletParagraph(bullet));
+            }
+          }
+        }
+        break;
 
-  if (doc.educations.length > 0) {
-    children.push(createSectionHeading(labels.educations));
-    for (const edu of doc.educations) {
-      const degreeLabel = [edu.degree, edu.fieldOfStudy].filter(Boolean).join(" ");
-      const cleanedGpa = edu.gpa ? edu.gpa.replace(/^(IPK|GPA)[:\s]*/i, "").trim() : "";
-      const periodWithGpa = [edu.period, cleanedGpa ? `${labels.gpaLabel}: ${cleanedGpa}` : ""]
-        .filter(Boolean)
-        .join(" · ");
-      children.push(
-        ...createTwoRowHarvardEntry(edu.institution, edu.location ?? "", degreeLabel, periodWithGpa)
-      );
-      for (const bullet of edu.highlights ?? []) {
-        children.push(createBulletParagraph(bullet));
-      }
-    }
-  }
+      case "projects":
+        if (doc.projects.length > 0) {
+          children.push(createSectionHeading(labels.projects));
+          for (const proj of doc.projects) {
+            children.push(
+              ...createTwoRowHarvardEntry(proj.name, proj.context ?? "", proj.role, proj.period)
+            );
+            for (const bullet of proj.highlights) {
+              children.push(createBulletParagraph(bullet));
+            }
+          }
+        }
+        break;
 
-  if (doc.organizations.length > 0) {
-    children.push(createSectionHeading(labels.organizations));
-    for (const org of doc.organizations) {
-      children.push(
-        ...createTwoRowHarvardEntry(org.organization, org.location ?? "", org.role, org.period)
-      );
-      for (const bullet of org.highlights) {
-        children.push(createBulletParagraph(bullet));
-      }
-    }
-  }
+      case "educations":
+        if (doc.educations.length > 0) {
+          children.push(createSectionHeading(labels.educations));
+          for (const edu of doc.educations) {
+            const degreeLabel = [edu.degree, edu.fieldOfStudy].filter(Boolean).join(" ");
+            const cleanedGpa = edu.gpa ? edu.gpa.replace(/^(IPK|GPA)[:\s]*/i, "").trim() : "";
+            const periodWithGpa = [
+              edu.period,
+              cleanedGpa ? `${labels.gpaLabel}: ${cleanedGpa}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            children.push(
+              ...createTwoRowHarvardEntry(
+                edu.institution,
+                edu.location ?? "",
+                degreeLabel,
+                periodWithGpa
+              )
+            );
+            for (const bullet of edu.highlights ?? []) {
+              children.push(createBulletParagraph(bullet));
+            }
+          }
+        }
+        break;
 
-  if (doc.skills.length > 0) {
-    children.push(createSectionHeading(labels.skills));
-    children.push(
-      new Paragraph({
-        spacing: { after: 80 },
-        children: [
-          new TextRun({
-            text: `${doc.skills.join(", ")}.`,
-            size: 20,
-            color: "000000",
-          }),
-        ],
-      })
-    );
-  }
+      case "organizations":
+        if (doc.organizations.length > 0) {
+          children.push(createSectionHeading(labels.organizations));
+          for (const org of doc.organizations) {
+            children.push(
+              ...createTwoRowHarvardEntry(
+                org.organization,
+                org.location ?? "",
+                org.role,
+                org.period
+              )
+            );
+            for (const bullet of org.highlights) {
+              children.push(createBulletParagraph(bullet));
+            }
+          }
+        }
+        break;
 
-  if (doc.certifications.length > 0) {
-    children.push(createSectionHeading(labels.certifications));
-    for (const cert of doc.certifications) {
-      children.push(createBulletParagraph(cert));
+      case "skills":
+        if (doc.skills.length > 0) {
+          children.push(createSectionHeading(labels.skills));
+          children.push(
+            new Paragraph({
+              spacing: { after: 80 },
+              children: [
+                new TextRun({
+                  text: `${doc.skills.join(", ")}.`,
+                  size: 20,
+                  color: "000000",
+                }),
+              ],
+            })
+          );
+        }
+        break;
+
+      case "certifications":
+        if (doc.certifications.length > 0) {
+          children.push(createSectionHeading(labels.certifications));
+          for (const cert of doc.certifications) {
+            children.push(createBulletParagraph(cert));
+          }
+        }
+        break;
     }
   }
 
