@@ -116,6 +116,7 @@ export const cvDocumentSchema = z.object({
   templateId: templateIdSchema,
   cvLocale: cvLocaleSchema,
   hiddenSections: z.array(cvSectionKeySchema).max(7).optional().default([]),
+  sectionOrder: z.array(cvSectionKeySchema).max(7).optional(),
   fullName: z.string().trim().max(120, "Nama lengkap maksimal 120 karakter."),
   headline: z.string().trim().max(160, "Headline maksimal 160 karakter."),
   contact: cvContactSchema,
@@ -184,6 +185,51 @@ export function isSectionVisible(
   section: CvSectionKey
 ): boolean {
   return !(doc.hiddenSections ?? []).includes(section);
+}
+
+/**
+ * Normalizes a custom section order array so all 7 Pure Harvard sections appear exactly once.
+ * Missing sections are appended in their canonical default order.
+ */
+export function normalizeSectionOrder(order?: readonly unknown[]): CvSectionKey[] {
+  const validSet = new Set<string>(CV_SECTION_KEYS);
+  const seen = new Set<CvSectionKey>();
+  const normalized: CvSectionKey[] = [];
+
+  if (Array.isArray(order)) {
+    for (const item of order) {
+      if (typeof item === "string" && validSet.has(item)) {
+        const key = item as CvSectionKey;
+        if (!seen.has(key)) {
+          seen.add(key);
+          normalized.push(key);
+        }
+      }
+    }
+  }
+
+  for (const key of CV_SECTION_KEYS) {
+    if (!seen.has(key)) {
+      normalized.push(key);
+    }
+  }
+
+  return normalized;
+}
+
+/**
+ * Returns the complete, deduplicated ordered list of all 7 CV sections for a document.
+ */
+export function getOrderedSectionKeys(doc: Pick<CvDocument, "sectionOrder">): CvSectionKey[] {
+  return normalizeSectionOrder(doc.sectionOrder);
+}
+
+/**
+ * Checks whether a document currently uses the canonical default section ordering.
+ */
+export function isDefaultSectionOrder(doc: Pick<CvDocument, "sectionOrder">): boolean {
+  const current = getOrderedSectionKeys(doc);
+  return CV_SECTION_KEYS.every((key, index) => current[index] === key);
 }
 
 /**
@@ -262,6 +308,7 @@ export function sanitizeCvForExport(doc: CvDocument): CvDocument {
   return {
     ...doc,
     templateId: "harvard",
+    sectionOrder: getOrderedSectionKeys(doc),
     fullName: doc.fullName.trim(),
     headline: doc.headline.trim(),
     summary: hidden.has("summary") ? "" : doc.summary.trim(),
@@ -341,6 +388,11 @@ export function normalizeLegacyCvInput(raw: unknown): unknown {
   }
   if (!Array.isArray(record.hiddenSections)) {
     record.hiddenSections = [];
+  }
+  if (Array.isArray(record.sectionOrder)) {
+    record.sectionOrder = normalizeSectionOrder(record.sectionOrder);
+  } else {
+    delete record.sectionOrder;
   }
   if (typeof record.draftTitle !== "string" || !record.draftTitle.trim()) {
     record.draftTitle = "Draf CV Harvard";

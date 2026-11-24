@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   Copy,
@@ -14,16 +16,20 @@ import {
   Menu,
   Plus,
   Printer,
+  Redo2,
   RotateCcw,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
 } from "lucide-react";
 import { AtsBadge, Button } from "@/components/ui";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import {
   CV_SECTION_KEYS,
+  getOrderedSectionKeys,
   getSectionLabels,
+  isDefaultSectionOrder,
   isSectionVisible,
   type CvDocument,
   type CvLocale,
@@ -41,6 +47,8 @@ export interface DocsHeaderBarProps {
   activeDraft: CvDocument;
   atsScore: number;
   pageCount: number;
+  canUndo: boolean;
+  canRedo: boolean;
   onSelectDraft: (id: string) => void;
   onCreateDraft: () => void;
   onPreviewSample: (sampleId: string) => void;
@@ -49,6 +57,10 @@ export interface DocsHeaderBarProps {
   onResetBlank: () => void;
   onUpdateActive: (patch: Partial<CvDocument>) => void;
   onToggleSection: (section: CvSectionKey) => void;
+  onMoveSection: (section: CvSectionKey, direction: "up" | "down") => void;
+  onResetSectionOrder: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onOpenAtsDrawer: () => void;
   onExportJson: () => string;
   onImportJson: (
@@ -66,6 +78,8 @@ export function DocsHeaderBar({
   activeDraft,
   atsScore,
   pageCount,
+  canUndo,
+  canRedo,
   onSelectDraft,
   onCreateDraft,
   onPreviewSample,
@@ -74,6 +88,10 @@ export function DocsHeaderBar({
   onResetBlank,
   onUpdateActive,
   onToggleSection,
+  onMoveSection,
+  onResetSectionOrder,
+  onUndo,
+  onRedo,
   onOpenAtsDrawer,
   onExportJson,
   onImportJson,
@@ -161,6 +179,8 @@ export function DocsHeaderBar({
   const setLocale = (cvLocale: CvLocale) => onUpdateActive({ cvLocale });
   const scoreVariant = atsScore >= 80 ? "pass" : atsScore >= 60 ? "warn" : "error";
 
+  const orderedSections = getOrderedSectionKeys(activeDraft);
+  const isDefaultOrder = isDefaultSectionOrder(activeDraft);
   const visibleCount = CV_SECTION_KEYS.filter((key) => isSectionVisible(activeDraft, key)).length;
 
   return (
@@ -201,6 +221,7 @@ export function DocsHeaderBar({
             <div className="min-w-0 flex-1">
               <input
                 type="text"
+                data-cv-editor-input="true"
                 aria-label="Judul dokumen draf CV"
                 value={activeDraft.draftTitle}
                 onChange={(e) => onUpdateActive({ draftTitle: e.target.value })}
@@ -307,6 +328,36 @@ export function DocsHeaderBar({
         <div className="hidden border-t border-outline/80 bg-neutral/90 md:block">
           <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-6">
             <div className="flex flex-wrap items-center gap-1.5">
+              {/* Undo / Redo History Buttons */}
+              <div
+                role="group"
+                aria-label="Riwayat perubahan CV"
+                className="inline-flex items-center gap-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  aria-label="Urungkan perubahan (Ctrl+Z)"
+                  title="Urungkan (Ctrl+Z)"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent"
+                >
+                  <Undo2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  aria-label="Ulangi perubahan (Ctrl+Shift+Z)"
+                  title="Ulangi (Ctrl+Shift+Z)"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent"
+                >
+                  <Redo2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <span className="mx-0.5 h-4 w-px bg-outline" aria-hidden="true" />
+
               {/* Drafts Menu */}
               <div className="relative">
                 <button
@@ -501,30 +552,67 @@ export function DocsHeaderBar({
                   <div
                     role="menu"
                     aria-label="Atur seksi CV Harvard"
-                    className="absolute top-full left-0 z-50 mt-1 w-64 rounded-md border border-outline bg-surface p-2 shadow-lg"
+                    className="absolute top-full left-0 z-50 mt-1 w-72 rounded-md border border-outline bg-surface p-2 shadow-lg"
                   >
                     <p className="px-2 py-1 text-[11px] font-semibold tracking-wider text-secondary uppercase">
-                      Tampilkan / Sembunyikan Seksi
+                      Tampilkan &amp; Urutkan Seksi
                     </p>
                     <div className="space-y-0.5">
-                      {CV_SECTION_KEYS.map((key) => {
+                      {orderedSections.map((key, idx) => {
                         const visible = isSectionVisible(activeDraft, key);
                         return (
-                          <label
+                          <div
                             key={key}
-                            className="flex cursor-pointer items-center justify-between rounded-sm px-2 py-1.5 text-[13px] text-primary hover:bg-neutral"
+                            className="flex items-center justify-between gap-2 rounded-sm px-2 py-1 text-[13px] text-primary hover:bg-neutral"
                           >
-                            <span>{labels[key]}</span>
-                            <input
-                              type="checkbox"
-                              checked={visible}
-                              onChange={() => onToggleSection(key)}
-                              className="h-4 w-4 accent-tertiary"
-                            />
-                          </label>
+                            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5">
+                              <input
+                                type="checkbox"
+                                checked={visible}
+                                onChange={() => onToggleSection(key)}
+                                className="h-4 w-4 shrink-0 accent-tertiary"
+                              />
+                              <span className="truncate">{labels[key]}</span>
+                            </label>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => onMoveSection(key, "up")}
+                                aria-label={`Naikkan seksi ${labels[key]}`}
+                                title={`Naikkan ${labels[key]}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-secondary hover:bg-surface hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === orderedSections.length - 1}
+                                onClick={() => onMoveSection(key, "down")}
+                                aria-label={`Turunkan seksi ${labels[key]}`}
+                                title={`Turunkan ${labels[key]}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-secondary hover:bg-surface hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
                         );
                       })}
                     </div>
+                    {!isDefaultOrder ? (
+                      <>
+                        <div className="my-2 border-t border-outline" />
+                        <button
+                          type="button"
+                          onClick={onResetSectionOrder}
+                          className="flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-[12px] font-semibold text-tertiary hover:bg-tertiary/10"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Reset Urutan Default</span>
+                        </button>
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -611,6 +699,8 @@ export function DocsHeaderBar({
         drafts={drafts}
         activeDraft={activeDraft}
         pageCount={pageCount}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onClose={() => setMobileMenuOpen(false)}
         onSelectDraft={onSelectDraft}
         onCreateDraft={onCreateDraft}
@@ -620,6 +710,10 @@ export function DocsHeaderBar({
         onResetBlank={() => setPendingConfirm("reset")}
         onLocaleChange={setLocale}
         onToggleSection={onToggleSection}
+        onMoveSection={onMoveSection}
+        onResetSectionOrder={onResetSectionOrder}
+        onUndo={onUndo}
+        onRedo={onRedo}
         onExportJson={handleJsonExport}
         onTriggerImportJson={() => fileInputRef.current?.click()}
       />

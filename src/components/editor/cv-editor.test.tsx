@@ -324,4 +324,114 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Tutup panel skor ATS/i }));
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("supports undo/redo via toolbar buttons and Ctrl+Z/Ctrl+Shift+Z without leaking into open drawers", () => {
+    render(<CvEditorWorkspace />);
+
+    const undoBtn = screen.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i });
+    const redoBtn = screen.getByRole("button", { name: /Ulangi perubahan \(Ctrl\+Shift\+Z\)/i });
+    expect(undoBtn).toBeDisabled();
+    expect(redoBtn).toBeDisabled();
+
+    // Edit fullName inline
+    const nameInput = screen.getByLabelText("Nama Lengkap");
+    fireEvent.change(nameInput, { target: { value: "Dewi Lestari" } });
+    expect(nameInput).toHaveValue("Dewi Lestari");
+    expect(undoBtn).not.toBeDisabled();
+
+    // Undo via Ctrl+Z restores original sample name
+    fireEvent.keyDown(nameInput, { key: "z", ctrlKey: true });
+    expect(nameInput).toHaveValue("Raka Pratama");
+    expect(undoBtn).toBeDisabled();
+    expect(redoBtn).not.toBeDisabled();
+
+    // Redo via Ctrl+Shift+Z reapplies Dewi Lestari
+    fireEvent.keyDown(nameInput, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(nameInput).toHaveValue("Dewi Lestari");
+
+    // Open AtsDrawer and fire Ctrl+Z inside JD textarea -> must NOT undo the underlying CV
+    fireEvent.click(screen.getByRole("button", { name: /Skor ATS/i }));
+    const jdBox = screen.getByLabelText(/Deskripsi Lowongan Target/i);
+    fireEvent.keyDown(jdBox, { key: "z", ctrlKey: true });
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Dewi Lestari");
+
+    // Close AtsDrawer and undo via toolbar button
+    fireEvent.click(screen.getByRole("button", { name: /Tutup panel skor ATS/i }));
+    fireEvent.click(undoBtn);
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
+
+    // Destructive "Kosongkan Lembar Ini" is undoable via toolbar Undo button
+    fireEvent.click(screen.getByRole("button", { name: /Draf \(1\)/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Ya, Kosongkan/i }));
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("");
+
+    fireEvent.click(undoBtn);
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
+  });
+
+  it("reorders CV sections via Seksi menu with 1:1 editor and print-mirror parity and supports reset", () => {
+    const { container } = render(<CvEditorWorkspace />);
+
+    const getEditorOrder = () =>
+      Array.from(
+        container.querySelectorAll("#aksara-a4-editor-sheet section[data-section-key]")
+      ).map((el) => el.getAttribute("data-section-key"));
+
+    const getPrintOrder = () =>
+      Array.from(
+        container.querySelectorAll("#aksara-a4-print-sheet section[data-section-key]")
+      ).map((el) => el.getAttribute("data-section-key"));
+
+    expect(getEditorOrder()).toEqual([
+      "summary",
+      "experiences",
+      "projects",
+      "educations",
+      "organizations",
+      "skills",
+      "certifications",
+    ]);
+
+    // Open desktop Seksi menu and move Pendidikan up twice (above Proyek and Pengalaman Kerja)
+    fireEvent.click(screen.getByRole("button", { name: /Seksi \(7\/7\)/i }));
+    const moveEduUp = screen.getByRole("button", { name: "Naikkan seksi Pendidikan" });
+    fireEvent.click(moveEduUp);
+    fireEvent.click(screen.getByRole("button", { name: "Naikkan seksi Pendidikan" }));
+
+    expect(getEditorOrder().slice(0, 4)).toEqual([
+      "summary",
+      "educations",
+      "experiences",
+      "projects",
+    ]);
+    expect(getPrintOrder().slice(0, 4)).toEqual([
+      "summary",
+      "educations",
+      "experiences",
+      "projects",
+    ]);
+
+    // Reset Urutan Default appears and restores default Harvard sequence
+    const resetOrderBtn = screen.getByRole("button", { name: /Reset Urutan Default/i });
+    fireEvent.click(resetOrderBtn);
+    expect(getEditorOrder().slice(0, 4)).toEqual([
+      "summary",
+      "experiences",
+      "projects",
+      "educations",
+    ]);
+    expect(screen.queryByRole("button", { name: /Reset Urutan Default/i })).not.toBeInTheDocument();
+
+    // Mobile drawer also exposes Undo/Redo and section reorder controls
+    fireEvent.click(screen.getByRole("button", { name: /Buka menu editor/i }));
+    const drawer = screen.getByRole("dialog", { name: /Menu editor mobile/i });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Urungkan perubahan" }));
+    expect(getEditorOrder().slice(0, 4)).toEqual([
+      "summary",
+      "educations",
+      "experiences",
+      "projects",
+    ]);
+  });
 });

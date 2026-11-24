@@ -2,21 +2,27 @@
 
 import { useRef } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   Copy,
   FileDown,
   FileText,
   Plus,
+  Redo2,
   RotateCcw,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import {
   CV_SECTION_KEYS,
+  getOrderedSectionKeys,
   getSectionLabels,
+  isDefaultSectionOrder,
   isSectionVisible,
   type CvDocument,
   type CvLocale,
@@ -29,6 +35,8 @@ export interface MobileNavDrawerProps {
   drafts: CvDocument[];
   activeDraft: CvDocument;
   pageCount: number;
+  canUndo: boolean;
+  canRedo: boolean;
   onClose: () => void;
   onSelectDraft: (id: string) => void;
   onCreateDraft: () => void;
@@ -38,6 +46,10 @@ export interface MobileNavDrawerProps {
   onResetBlank: () => void;
   onLocaleChange: (locale: CvLocale) => void;
   onToggleSection: (section: CvSectionKey) => void;
+  onMoveSection: (section: CvSectionKey, direction: "up" | "down") => void;
+  onResetSectionOrder: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onExportJson: () => void;
   onTriggerImportJson: () => void;
 }
@@ -51,6 +63,8 @@ export function MobileNavDrawer({
   drafts,
   activeDraft,
   pageCount,
+  canUndo,
+  canRedo,
   onClose,
   onSelectDraft,
   onCreateDraft,
@@ -60,6 +74,10 @@ export function MobileNavDrawer({
   onResetBlank,
   onLocaleChange,
   onToggleSection,
+  onMoveSection,
+  onResetSectionOrder,
+  onUndo,
+  onRedo,
   onExportJson,
   onTriggerImportJson,
 }: MobileNavDrawerProps) {
@@ -74,6 +92,8 @@ export function MobileNavDrawer({
   if (!open) return null;
 
   const labels = getSectionLabels(activeDraft.cvLocale);
+  const orderedSections = getOrderedSectionKeys(activeDraft);
+  const isDefaultOrder = isDefaultSectionOrder(activeDraft);
   const visibleCount = CV_SECTION_KEYS.filter((key) => isSectionVisible(activeDraft, key)).length;
 
   return (
@@ -153,6 +173,34 @@ export function MobileNavDrawer({
                 EN
               </button>
             </div>
+          </div>
+
+          {/* Undo / Redo History Controls */}
+          <div
+            role="group"
+            aria-label="Riwayat perubahan CV mobile"
+            className="grid grid-cols-2 gap-1.5"
+          >
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Urungkan perubahan"
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12.5px] font-semibold text-primary hover:bg-neutral disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Urungkan</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo}
+              aria-label="Ulangi perubahan"
+              className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12.5px] font-semibold text-primary hover:bg-neutral disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Redo2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Ulangi</span>
+            </button>
           </div>
 
           {/* Drafts Section */}
@@ -284,30 +332,64 @@ export function MobileNavDrawer({
             </div>
           </section>
 
-          {/* Sections Visibility Toggle */}
+          {/* Sections Visibility & Ordering */}
           <section aria-label="Atur seksi CV mobile">
-            <p className="mb-2 text-[11px] font-semibold tracking-wider text-secondary uppercase">
-              Atur Seksi ({visibleCount}/{CV_SECTION_KEYS.length})
-            </p>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold tracking-wider text-secondary uppercase">
+                Atur &amp; Urutkan Seksi ({visibleCount}/{CV_SECTION_KEYS.length})
+              </p>
+            </div>
             <div className="space-y-0.5 rounded-md border border-outline bg-neutral/50 p-1.5">
-              {CV_SECTION_KEYS.map((key) => {
+              {orderedSections.map((key, idx) => {
                 const visible = isSectionVisible(activeDraft, key);
                 return (
-                  <label
+                  <div
                     key={key}
-                    className="flex min-h-[38px] cursor-pointer items-center justify-between rounded-sm px-2.5 py-1 text-[13px] text-primary hover:bg-surface"
+                    className="flex min-h-[44px] items-center justify-between gap-1.5 rounded-sm px-2 py-1 text-[13px] text-primary hover:bg-surface"
                   >
-                    <span>{labels[key]}</span>
-                    <input
-                      type="checkbox"
-                      checked={visible}
-                      onChange={() => onToggleSection(key)}
-                      className="h-4 w-4 accent-tertiary"
-                    />
-                  </label>
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1">
+                      <input
+                        type="checkbox"
+                        checked={visible}
+                        onChange={() => onToggleSection(key)}
+                        className="h-4 w-4 shrink-0 accent-tertiary"
+                      />
+                      <span className="truncate">{labels[key]}</span>
+                    </label>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => onMoveSection(key, "up")}
+                        aria-label={`Naikkan seksi ${labels[key]}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === orderedSections.length - 1}
+                        onClick={() => onMoveSection(key, "down")}
+                        aria-label={`Turunkan seksi ${labels[key]}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
+            {!isDefaultOrder ? (
+              <button
+                type="button"
+                onClick={onResetSectionOrder}
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-sm border border-outline bg-surface px-3 text-[12.5px] font-semibold text-tertiary hover:bg-tertiary/10"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset Urutan Default</span>
+              </button>
+            ) : null}
           </section>
         </div>
       </aside>

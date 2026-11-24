@@ -43,6 +43,36 @@ describe("CvPreview & A4SheetFrame (Pure Harvard)", () => {
     expect(screen.queryByText("Proyek")).not.toBeInTheDocument();
   });
 
+  it("renders CV sections in custom sectionOrder while respecting hidden sections", () => {
+    const customDoc = {
+      ...SAMPLE_CV_DRAFTS[0]!,
+      sectionOrder: [
+        "educations" as const,
+        "skills" as const,
+        "experiences" as const,
+        "projects" as const,
+        "summary" as const,
+        "organizations" as const,
+        "certifications" as const,
+      ],
+      hiddenSections: ["organizations" as const],
+    };
+
+    const { container } = render(<CvPreview doc={customDoc} />);
+    const renderedKeys = Array.from(container.querySelectorAll("section[data-section-key]")).map(
+      (el) => el.getAttribute("data-section-key")
+    );
+
+    expect(renderedKeys).toEqual([
+      "educations",
+      "skills",
+      "experiences",
+      "projects",
+      "summary",
+      "certifications",
+    ]);
+  });
+
   it("shows page density warning in A4SheetFrame when CV text exceeds single-page estimate", () => {
     const denseCv = {
       ...SAMPLE_CV_DRAFTS[0]!,

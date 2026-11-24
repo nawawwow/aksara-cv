@@ -28,6 +28,7 @@ export interface CvEditorWorkspaceProps {
 export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const drafts = useCvStore((s) => s.drafts);
   const activeDraftId = useCvStore((s) => s.activeDraftId);
+  const historyByDraftId = useCvStore((s) => s.historyByDraftId);
   const jobDescription = useCvStore((s) => s.jobDescription);
   const createDraft = useCvStore((s) => s.createDraft);
   const selectDraft = useCvStore((s) => s.selectDraft);
@@ -35,6 +36,10 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const deleteDraft = useCvStore((s) => s.deleteDraft);
   const updateActiveDraft = useCvStore((s) => s.updateActiveDraft);
   const toggleSectionVisibility = useCvStore((s) => s.toggleSectionVisibility);
+  const moveSection = useCvStore((s) => s.moveSection);
+  const resetSectionOrder = useCvStore((s) => s.resetSectionOrder);
+  const undo = useCvStore((s) => s.undo);
+  const redo = useCvStore((s) => s.redo);
   const resetActiveDraftToBlank = useCvStore((s) => s.resetActiveDraftToBlank);
   const setJobDescription = useCvStore((s) => s.setJobDescription);
   const exportActiveDraftJson = useCvStore((s) => s.exportActiveDraftJson);
@@ -44,6 +49,10 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     () => drafts.find((d) => d.id === activeDraftId) ?? drafts[0]!,
     [drafts, activeDraftId]
   );
+
+  const activeHistory = historyByDraftId[activeDraft.id];
+  const canUndo = (activeHistory?.past.length ?? 0) > 0;
+  const canRedo = (activeHistory?.future.length ?? 0) > 0;
 
   const appliedQueryRef = useRef(false);
   const stageRef = useRef<HTMLElement>(null);
@@ -92,6 +101,49 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     }
   }, [initialSampleId, createDraft]);
 
+  // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+
+      const key = event.key.toLowerCase();
+      const isUndo = key === "z" && !event.shiftKey;
+      const isRedo = (key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey);
+      if (!isUndo && !isRedo) return;
+
+      // Never intercept shortcuts when any modal, drawer, or confirmation dialog is active
+      if (hasActiveModal || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
+
+      // Allow native undo/redo inside non-editor inputs (e.g. unrelated search/dialog fields)
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target) {
+        const isEditableField =
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable;
+        const isCvEditorField = Boolean(
+          target.closest("#aksara-a4-editor-sheet") || target.dataset.cvEditorInput === "true"
+        );
+        if (isEditableField && !isCvEditorField) {
+          return;
+        }
+      }
+
+      event.preventDefault();
+      if (isUndo) {
+        undo();
+      } else {
+        redo();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [hasActiveModal, undo, redo]);
+
   const atsEvaluation = useMemo(
     () => evaluateAtsScore(activeDraft, jobDescription),
     [activeDraft, jobDescription]
@@ -103,51 +155,54 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   );
 
   const handleApplyAiSuggestion = (target: AiRewriteTarget, suggestion: string) => {
-    updateActiveDraft((draft) => {
-      if (target.section === "experiences") {
+    updateActiveDraft(
+      (draft) => {
+        if (target.section === "experiences") {
+          return {
+            ...draft,
+            experiences: draft.experiences.map((exp) =>
+              exp.id !== target.itemId
+                ? exp
+                : {
+                    ...exp,
+                    highlights: exp.highlights.map((item, idx) =>
+                      idx === target.bulletIndex ? suggestion : item
+                    ),
+                  }
+            ),
+          };
+        }
+        if (target.section === "projects") {
+          return {
+            ...draft,
+            projects: (draft.projects ?? []).map((proj) =>
+              proj.id !== target.itemId
+                ? proj
+                : {
+                    ...proj,
+                    highlights: proj.highlights.map((item, idx) =>
+                      idx === target.bulletIndex ? suggestion : item
+                    ),
+                  }
+            ),
+          };
+        }
         return {
           ...draft,
-          experiences: draft.experiences.map((exp) =>
-            exp.id !== target.itemId
-              ? exp
+          organizations: draft.organizations.map((org) =>
+            org.id !== target.itemId
+              ? org
               : {
-                  ...exp,
-                  highlights: exp.highlights.map((item, idx) =>
+                  ...org,
+                  highlights: org.highlights.map((item, idx) =>
                     idx === target.bulletIndex ? suggestion : item
                   ),
                 }
           ),
         };
-      }
-      if (target.section === "projects") {
-        return {
-          ...draft,
-          projects: (draft.projects ?? []).map((proj) =>
-            proj.id !== target.itemId
-              ? proj
-              : {
-                  ...proj,
-                  highlights: proj.highlights.map((item, idx) =>
-                    idx === target.bulletIndex ? suggestion : item
-                  ),
-                }
-          ),
-        };
-      }
-      return {
-        ...draft,
-        organizations: draft.organizations.map((org) =>
-          org.id !== target.itemId
-            ? org
-            : {
-                ...org,
-                highlights: org.highlights.map((item, idx) =>
-                  idx === target.bulletIndex ? suggestion : item
-                ),
-              }
-        ),
-      };
-    });
+      },
+      { immediate: true }
+    );
     setAiTarget(null);
   };
 
@@ -158,6 +213,8 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         activeDraft={activeDraft}
         atsScore={atsEvaluation.score}
         pageCount={pageCount}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onSelectDraft={selectDraft}
         onCreateDraft={() => createDraft()}
         onPreviewSample={setPreviewSampleId}
@@ -166,6 +223,10 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         onResetBlank={resetActiveDraftToBlank}
         onUpdateActive={(patch) => updateActiveDraft(patch)}
         onToggleSection={toggleSectionVisibility}
+        onMoveSection={moveSection}
+        onResetSectionOrder={resetSectionOrder}
+        onUndo={undo}
+        onRedo={redo}
         onOpenAtsDrawer={() => setAtsDrawerOpen(true)}
         onExportJson={exportActiveDraftJson}
         onImportJson={importDraftFromJson}

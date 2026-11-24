@@ -188,4 +188,109 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
       page.getByRole("alert").filter({ hasText: /Isi nama lengkap Anda/i })
     ).toBeVisible();
   });
+
+  test("reorders sections with 1:1 editor/print parity and supports undo/redo cleanly", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await page.goto("/");
+
+    // Load Software Engineer sample so all 7 sections contain populated data for print mirror checks
+    const desktopSamplesBtn = page.getByRole("button", { name: /Muat Contoh/i });
+    if (await desktopSamplesBtn.isVisible()) {
+      await desktopSamplesBtn.click();
+      await page.getByRole("menuitem", { name: /Software Engineer/i }).click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      await page.getByRole("button", { name: /Software Engineer/i }).click();
+    }
+    const previewDialog = page.getByRole("dialog", { name: /Pratinjau contoh CV/i });
+    await previewDialog.getByRole("button", { name: /Jadikan Draf/i }).click();
+    await expect(previewDialog).toBeHidden();
+
+    const getEditorSectionOrder = () =>
+      page
+        .locator("#aksara-a4-editor-sheet section[data-section-key]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-section-key")));
+
+    const getPrintSectionOrder = () =>
+      page
+        .locator("#aksara-a4-print-sheet section[data-section-key]")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("data-section-key")));
+
+    expect((await getEditorSectionOrder()).slice(0, 4)).toEqual([
+      "summary",
+      "experiences",
+      "projects",
+      "educations",
+    ]);
+
+    // Move Pendidikan up once (above Proyek) via desktop Seksi dropdown or mobile drawer
+    const desktopSectionsBtn = page.getByRole("button", { name: /Seksi \(/i });
+    const isDesktop = await desktopSectionsBtn.isVisible();
+    if (isDesktop) {
+      await desktopSectionsBtn.click();
+      await page.getByRole("button", { name: "Naikkan seksi Pendidikan" }).click();
+      await page.keyboard.press("Escape");
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: "Naikkan seksi Pendidikan" }).click();
+      await drawer.getByRole("button", { name: /Tutup menu editor/i }).click();
+    }
+
+    expect((await getEditorSectionOrder()).slice(0, 4)).toEqual([
+      "summary",
+      "experiences",
+      "educations",
+      "projects",
+    ]);
+    expect((await getPrintSectionOrder()).slice(0, 4)).toEqual([
+      "summary",
+      "experiences",
+      "educations",
+      "projects",
+    ]);
+
+    // Edit full name and undo/redo via keyboard or mobile drawer controls
+    const nameInput = page.getByLabel("Nama Lengkap");
+    await nameInput.fill("Budi Santoso");
+    await expect(nameInput).toHaveValue("Budi Santoso");
+
+    if (isDesktop) {
+      await page.keyboard.press("Control+z");
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: "Urungkan perubahan" }).click();
+      await drawer.getByRole("button", { name: /Tutup menu editor/i }).click();
+    }
+    await expect(nameInput).toHaveValue("Raka Pratama");
+
+    // Undo section reorder as well and verify default order is restored
+    if (isDesktop) {
+      await page.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i }).click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: "Urungkan perubahan" }).click();
+      await drawer.getByRole("button", { name: /Tutup menu editor/i }).click();
+    }
+    expect((await getEditorSectionOrder()).slice(0, 4)).toEqual([
+      "summary",
+      "experiences",
+      "projects",
+      "educations",
+    ]);
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasOverflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
 });
