@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Per-Draft Undo / Redo History & Keyboard Shortcuts:** In-memory per-draft undo/redo stack (up to 50 snapshots per draft, `600ms` typing coalescing within the same field, and immediate snapshots for structural edits and destructive sheet resets) accessible via Google Docs-style toolbar buttons, `MobileNavDrawer` touch controls, and guarded `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` (`Cmd` on macOS) shortcuts that never leak into open modals or drawers.
+- **Customizable CV Section Ordering (`sectionOrder`):** Reorder all 7 Pure Harvard CV sections via accessible `↑` / `↓` controls and a one-click _Reset Urutan Default_ button inside both the desktop `Seksi` menu and `MobileNavDrawer`, synchronized 1:1 across the live multi-page A4 editor canvas, `@media print` vector mirror, `SamplePreviewModal`, and OOXML `.docx` export.
+
 ## [1.0.0] - 2026-11-23
 
 ### Added
