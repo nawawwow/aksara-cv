@@ -9,6 +9,9 @@
 /build
 next-env.d.ts
 
+# Vercel
+/.vercel
+
 # Testing & Coverage
 /coverage
 /playwright-report
