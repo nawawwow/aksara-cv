@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  CV_SECTION_KEYS,
   CV_SECTION_LABELS,
   cvDocumentSchema,
+  getOrderedSectionKeys,
   getSectionLabels,
+  isDefaultSectionOrder,
   normalizeLegacyCvInput,
+  normalizeSectionOrder,
   sanitizeCvForExport,
   type CvDocument,
 } from "./cv-schema";
@@ -181,6 +185,37 @@ describe("cvDocumentSchema (Pure Harvard)", () => {
     expect(sanitized.educations).toEqual([]);
     expect(sanitized.organizations).toEqual([]);
     expect(sanitized.certifications).toEqual([]);
+  });
+
+  it("normalizes partial, duplicate, or invalid sectionOrder arrays while preserving valid custom order", () => {
+    expect(normalizeSectionOrder(undefined)).toEqual([...CV_SECTION_KEYS]);
+    expect(normalizeSectionOrder(["educations", "summary", "educations", "unknown-key"])).toEqual([
+      "educations",
+      "summary",
+      "experiences",
+      "projects",
+      "organizations",
+      "skills",
+      "certifications",
+    ]);
+
+    const defaultDoc = buildValidCv();
+    expect(isDefaultSectionOrder(defaultDoc)).toBe(true);
+    expect(getOrderedSectionKeys(defaultDoc)).toEqual([...CV_SECTION_KEYS]);
+
+    const customDoc = buildValidCv({
+      sectionOrder: [
+        "educations",
+        "summary",
+        "experiences",
+        "projects",
+        "organizations",
+        "skills",
+        "certifications",
+      ],
+    });
+    expect(isDefaultSectionOrder(customDoc)).toBe(false);
+    expect(sanitizeCvForExport(customDoc).sectionOrder?.[0]).toBe("educations");
   });
 });
 

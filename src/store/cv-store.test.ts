@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { CV_SECTION_KEYS, getOrderedSectionKeys } from "@/lib/cv-schema";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import { createAksaraStorage } from "./indexeddb-storage";
-import { createCvStore } from "./cv-store";
+import { MAX_HISTORY_PER_DRAFT, TYPING_COALESCE_MS, createCvStore } from "./cv-store";
 
 describe("indexeddb-storage fallback", () => {
   it("falls back cleanly to localStorage or memory when indexedDB is unavailable", async () => {
@@ -145,5 +146,120 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
     if (!rejected.ok) {
       expect(rejected.error.length).toBeGreaterThan(5);
     }
+  });
+
+  it("coalesces rapid typing within 600ms, separates field/structural changes, and supports per-draft undo/redo", () => {
+    let clock = 10_000;
+    const timedStore = createCvStore(
+      createAksaraStorage({
+        indexedDbFactory: undefined,
+        localStorageRef: window.localStorage,
+      }),
+      { now: () => clock }
+    );
+
+    expect(timedStore.getState().canUndo()).toBe(false);
+    expect(timedStore.getState().canRedo()).toBe(false);
+
+    // Rapid typing in the same field coalesces into a single undo snapshot
+    timedStore.getState().updateActiveDraft({ fullName: "A" });
+    clock += 120;
+    timedStore.getState().updateActiveDraft({ fullName: "Ah" });
+    clock += 150;
+    timedStore.getState().updateActiveDraft({ fullName: "Ahmad" });
+
+    expect(timedStore.getState().canUndo()).toBe(true);
+    expect(timedStore.getState().undo()).toBe(true);
+    expect(timedStore.getState().getActiveDraft().fullName).toBe("");
+    expect(timedStore.getState().canRedo()).toBe(true);
+
+    // Redo restores "Ahmad"
+    expect(timedStore.getState().redo()).toBe(true);
+    expect(timedStore.getState().getActiveDraft().fullName).toBe("Ahmad");
+
+    // Typing after >600ms pause starts a fresh undo snapshot
+    clock += TYPING_COALESCE_MS + 100;
+    timedStore.getState().updateActiveDraft({ fullName: "Ahmad Nawawi" });
+    expect(timedStore.getState().undo()).toBe(true);
+    expect(timedStore.getState().getActiveDraft().fullName).toBe("Ahmad");
+
+    // New edit clears redo stack
+    timedStore.getState().updateActiveDraft({ headline: "Backend Engineer" });
+    expect(timedStore.getState().canRedo()).toBe(false);
+
+    // Per-draft history isolation: switching drafts does not share undo stack
+    const draft1Id = timedStore.getState().activeDraftId;
+    const draft2Id = timedStore.getState().createDraft();
+    expect(timedStore.getState().canUndo()).toBe(false);
+    timedStore.getState().updateActiveDraft({ fullName: "Fika Qoshdina" });
+    expect(timedStore.getState().canUndo()).toBe(true);
+
+    timedStore.getState().selectDraft(draft1Id);
+    expect(timedStore.getState().getActiveDraft().headline).toBe("Backend Engineer");
+    expect(timedStore.getState().canUndo()).toBe(true);
+
+    // Resetting active draft can be recovered via Undo
+    timedStore.getState().resetActiveDraftToBlank();
+    expect(timedStore.getState().getActiveDraft().fullName).toBe("");
+    expect(timedStore.getState().undo()).toBe(true);
+    expect(timedStore.getState().getActiveDraft().fullName).toBe("Ahmad");
+
+    timedStore.getState().selectDraft(draft2Id);
+    expect(timedStore.getState().getActiveDraft().fullName).toBe("Fika Qoshdina");
+  });
+
+  it("caps per-draft undo history at MAX_HISTORY_PER_DRAFT entries", () => {
+    let clock = 1_000;
+    const cappedStore = createCvStore(
+      createAksaraStorage({
+        indexedDbFactory: undefined,
+        localStorageRef: window.localStorage,
+      }),
+      { now: () => clock }
+    );
+
+    for (let i = 1; i <= MAX_HISTORY_PER_DRAFT + 15; i += 1) {
+      clock += TYPING_COALESCE_MS + 50;
+      cappedStore.getState().updateActiveDraft({ fullName: `User ${i}` });
+    }
+
+    let undoCount = 0;
+    while (cappedStore.getState().undo()) {
+      undoCount += 1;
+    }
+    expect(undoCount).toBe(MAX_HISTORY_PER_DRAFT);
+  });
+
+  it("reorders CV sections with moveSection, resets with resetSectionOrder, and supports undo/redo", () => {
+    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([...CV_SECTION_KEYS]);
+
+    // Boundary no-op: moving the first section up does not record history
+    store.getState().moveSection("summary", "up");
+    expect(store.getState().canUndo()).toBe(false);
+
+    // Move educations up above projects
+    store.getState().moveSection("educations", "up");
+    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([
+      "summary",
+      "experiences",
+      "educations",
+      "projects",
+      "organizations",
+      "skills",
+      "certifications",
+    ]);
+    expect(store.getState().canUndo()).toBe(true);
+
+    // Undo reverts section order
+    store.getState().undo();
+    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([...CV_SECTION_KEYS]);
+
+    // Redo re-applies custom section order
+    store.getState().redo();
+    expect(getOrderedSectionKeys(store.getState().getActiveDraft())[2]).toBe("educations");
+
+    // Reset restores canonical default order
+    store.getState().resetSectionOrder();
+    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([...CV_SECTION_KEYS]);
   });
 });
