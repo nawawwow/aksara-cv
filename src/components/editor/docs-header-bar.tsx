@@ -5,21 +5,18 @@ import Link from "next/link";
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   ChevronDown,
-  Copy,
   Download,
   FileDown,
   FileText,
+  FolderOpen,
   Gauge,
   LayoutList,
   Menu,
-  Plus,
   Printer,
   Redo2,
   RotateCcw,
   Sparkles,
-  Trash2,
   Undo2,
   Upload,
 } from "lucide-react";
@@ -35,27 +32,27 @@ import {
   type CvLocale,
   type CvSectionKey,
 } from "@/lib/cv-schema";
-import { downloadDocxFile, triggerA4PdfPrint } from "@/lib/export-pdf";
-import { ConfirmDialog } from "./confirm-dialog";
+import {
+  downloadDocxFile,
+  downloadJsonFile,
+  getDefaultExportFilename,
+  triggerA4PdfPrint,
+  type ExportFileFormat,
+} from "@/lib/export-pdf";
+import { ExportFilenameDialog } from "./export-filename-dialog";
 import { MobileNavDrawer } from "./mobile-nav-drawer";
 
-type OpenMenu = "drafts" | "samples" | "sections" | "export" | null;
-type PendingConfirmAction = "reset" | "delete" | null;
+type OpenMenu = "file" | "samples" | "sections" | "export" | null;
 
 export interface DocsHeaderBarProps {
-  drafts: CvDocument[];
-  activeDraft: CvDocument;
+  document: CvDocument;
   atsScore: number;
   pageCount: number;
   canUndo: boolean;
   canRedo: boolean;
-  onSelectDraft: (id: string) => void;
-  onCreateDraft: () => void;
   onPreviewSample: (sampleId: string) => void;
-  onDuplicateDraft: (id: string) => void;
-  onDeleteDraft: (id: string) => void;
-  onResetBlank: () => void;
-  onUpdateActive: (patch: Partial<CvDocument>) => void;
+  onRequestResetBlank: () => void;
+  onUpdateDocument: (patch: Partial<CvDocument>) => void;
   onToggleSection: (section: CvSectionKey) => void;
   onMoveSection: (section: CvSectionKey, direction: "up" | "down") => void;
   onResetSectionOrder: () => void;
@@ -63,30 +60,23 @@ export interface DocsHeaderBarProps {
   onRedo: () => void;
   onOpenAtsDrawer: () => void;
   onExportJson: () => string;
-  onImportJson: (
-    jsonString: string
-  ) => { ok: true; draftId: string } | { ok: false; error: string };
+  onImportJsonContent: (jsonString: string) => void;
   onError: (message: string) => void;
   onFocusFullName?: () => void;
 }
 
 /**
- * Google Docs-inspired 2-tier sticky header & document toolbar for the Pure Harvard inline CV editor.
+ * Google Docs-inspired 2-tier sticky header & single-document toolbar for the Pure Harvard inline CV editor.
  */
 export function DocsHeaderBar({
-  drafts,
-  activeDraft,
+  document: cvDoc,
   atsScore,
   pageCount,
   canUndo,
   canRedo,
-  onSelectDraft,
-  onCreateDraft,
   onPreviewSample,
-  onDuplicateDraft,
-  onDeleteDraft,
-  onResetBlank,
-  onUpdateActive,
+  onRequestResetBlank,
+  onUpdateDocument,
   onToggleSection,
   onMoveSection,
   onResetSectionOrder,
@@ -94,7 +84,7 @@ export function DocsHeaderBar({
   onRedo,
   onOpenAtsDrawer,
   onExportJson,
-  onImportJson,
+  onImportJsonContent,
   onError,
   onFocusFullName,
 }: DocsHeaderBarProps) {
@@ -102,10 +92,10 @@ export function DocsHeaderBar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction>(null);
+  const [exportDialogFormat, setExportDialogFormat] = useState<ExportFileFormat | null>(null);
   const [exportingDocx, setExportingDocx] = useState(false);
 
-  const labels = getSectionLabels(activeDraft.cvLocale);
+  const labels = getSectionLabels(cvDoc.cvLocale);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -129,59 +119,78 @@ export function DocsHeaderBar({
     };
   }, [openMenu]);
 
-  const handleDocxExport = async () => {
-    if (activeDraft.fullName.trim().length < 2) {
+  const openExportDialog = (format: ExportFileFormat) => {
+    setOpenMenu(null);
+
+    if (format === "docx" && cvDoc.fullName.trim().length < 2) {
       onFocusFullName?.();
       onError("Isi nama lengkap Anda pada lembar CV terlebih dahulu sebelum mengunduh DOCX.");
       return;
     }
 
+    setExportDialogFormat(format);
+  };
+
+  const handleConfirmExport = async (customFilename: string) => {
+    if (!exportDialogFormat) return;
+    const activeFormat = exportDialogFormat;
+
+    if (activeFormat === "pdf") {
+      setExportDialogFormat(null);
+      triggerA4PdfPrint(cvDoc, customFilename);
+      return;
+    }
+
+    if (activeFormat === "json") {
+      downloadJsonFile(onExportJson(), customFilename, cvDoc.fullName);
+      setExportDialogFormat(null);
+      return;
+    }
+
     setExportingDocx(true);
-    const result = await downloadDocxFile(activeDraft);
+    const result = await downloadDocxFile(cvDoc, customFilename);
     setExportingDocx(false);
+    setExportDialogFormat(null);
 
     if (!result.ok) {
       onError(result.error);
     }
   };
 
-  const handleJsonExport = () => {
-    setOpenMenu(null);
-    const json = onExportJson();
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${activeDraft.draftTitle.replace(/[^a-zA-Z0-9-_]+/g, "-") || "aksara-cv-harvard"}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   const handleJsonImport = (event: ChangeEvent<HTMLInputElement>) => {
     setOpenMenu(null);
     const file = event.target.files?.[0];
     if (!file) return;
+    event.target.value = "";
+
+    if (typeof file.text === "function") {
+      void file
+        .text()
+        .then((content) => onImportJsonContent(content))
+        .catch(() => onError("Gagal membaca file JSON. Coba pilih file lain."));
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === "string" ? reader.result : "";
-      const result = onImportJson(content);
-      if (!result.ok) {
-        onError(result.error);
-      }
+      onImportJsonContent(content);
+    };
+    reader.onerror = () => {
+      onError("Gagal membaca file JSON. Coba pilih file lain.");
     };
     reader.readAsText(file);
-    event.target.value = "";
   };
 
-  const setLocale = (cvLocale: CvLocale) => onUpdateActive({ cvLocale });
+  const setLocale = (cvLocale: CvLocale) => onUpdateDocument({ cvLocale });
   const scoreVariant = atsScore >= 80 ? "pass" : atsScore >= 60 ? "warn" : "error";
 
-  const orderedSections = getOrderedSectionKeys(activeDraft);
-  const isDefaultOrder = isDefaultSectionOrder(activeDraft);
-  const visibleCount = CV_SECTION_KEYS.filter((key) => isSectionVisible(activeDraft, key)).length;
+  const orderedSections = getOrderedSectionKeys(cvDoc);
+  const isDefaultOrder = isDefaultSectionOrder(cvDoc);
+  const visibleCount = CV_SECTION_KEYS.filter((key) => isSectionVisible(cvDoc, key)).length;
+  const defaultExportFilename = exportDialogFormat
+    ? getDefaultExportFilename(cvDoc.fullName, exportDialogFormat)
+    : "";
 
   return (
     <>
@@ -189,9 +198,9 @@ export function DocsHeaderBar({
         ref={toolbarRef}
         className="no-print sticky top-0 z-40 border-b border-outline bg-surface shadow-[0_1px_4px_rgba(17,24,39,0.04)]"
       >
-        {/* Tier 1: Compact 56px bar with 44px touch targets on mobile (< md), Google Docs header on desktop (>= md) */}
+        {/* Tier 1: Compact 56px bar with 44px touch targets on mobile (< md), clean brand header on desktop (>= md) */}
         <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-2 px-2 md:h-auto md:gap-3 md:px-6 md:py-2.5">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-3">
+          <div className="flex min-w-0 items-center gap-2 md:gap-3">
             {/* Mobile Hamburger Menu Trigger */}
             <button
               type="button"
@@ -206,34 +215,17 @@ export function DocsHeaderBar({
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            {/* Desktop Brand Link */}
+            {/* Brand Link (visible on both mobile & desktop) */}
             <Link
               href="/"
-              className="hidden shrink-0 items-center gap-2 rounded-sm px-1 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary md:inline-flex"
+              className="inline-flex shrink-0 items-center gap-2 rounded-sm px-1 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary"
               aria-label="AksaraCV — Editor CV Harvard"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-primary text-on-primary">
+              <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary md:h-9 md:w-9">
                 <FileText className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span className="text-base font-bold tracking-tight">AksaraCV</span>
+              <span className="text-[15px] font-bold tracking-tight md:text-base">AksaraCV</span>
             </Link>
-
-            <div className="min-w-0 flex-1">
-              <input
-                type="text"
-                data-cv-editor-input="true"
-                aria-label="Judul dokumen draf CV"
-                value={activeDraft.draftTitle}
-                onChange={(e) => onUpdateActive({ draftTitle: e.target.value })}
-                onBlur={(e) => {
-                  if (!e.target.value.trim()) {
-                    onUpdateActive({ draftTitle: "CV Harvard" });
-                  }
-                }}
-                placeholder="Judul Dokumen CV"
-                className="min-h-[38px] w-full max-w-[260px] truncate rounded-sm border border-transparent px-1.5 py-1 text-sm font-semibold text-primary hover:border-outline focus:border-tertiary focus:bg-neutral focus:outline-none md:min-h-0 md:text-[15px]"
-              />
-            </div>
           </div>
 
           {/* Mobile Compact Quick Actions: ATS Pill + Unduh ▾ Dropdown (44px touch targets) */}
@@ -275,10 +267,7 @@ export function DocsHeaderBar({
                   <button
                     type="button"
                     role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      triggerA4PdfPrint(activeDraft);
-                    }}
+                    onClick={() => openExportDialog("pdf")}
                     className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral"
                   >
                     <Printer className="h-4 w-4 text-tertiary" aria-hidden="true" />
@@ -288,10 +277,7 @@ export function DocsHeaderBar({
                     type="button"
                     role="menuitem"
                     disabled={exportingDocx}
-                    onClick={() => {
-                      setOpenMenu(null);
-                      void handleDocxExport();
-                    }}
+                    onClick={() => openExportDialog("docx")}
                     className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
                   >
                     <Download className="h-4 w-4 text-secondary" aria-hidden="true" />
@@ -306,7 +292,7 @@ export function DocsHeaderBar({
           <div className="hidden shrink-0 items-center gap-2 md:flex">
             <Button
               variant="secondary"
-              onClick={() => void handleDocxExport()}
+              onClick={() => openExportDialog("docx")}
               disabled={exportingDocx}
               className="min-h-[40px] px-3 text-[13px]"
             >
@@ -315,7 +301,7 @@ export function DocsHeaderBar({
             </Button>
             <Button
               variant="primary"
-              onClick={() => triggerA4PdfPrint(activeDraft)}
+              onClick={() => openExportDialog("pdf")}
               className="min-h-[40px] px-3.5 text-[13px]"
             >
               <Printer className="h-4 w-4" aria-hidden="true" />
@@ -358,130 +344,60 @@ export function DocsHeaderBar({
 
               <span className="mx-0.5 h-4 w-px bg-outline" aria-hidden="true" />
 
-              {/* Drafts Menu */}
+              {/* Compact File Menu (JSON Backup & Reset) */}
               <div className="relative">
                 <button
                   type="button"
-                  aria-expanded={openMenu === "drafts"}
+                  aria-expanded={openMenu === "file"}
                   aria-haspopup="menu"
-                  onClick={() => setOpenMenu(openMenu === "drafts" ? null : "drafts")}
+                  onClick={() => setOpenMenu(openMenu === "file" ? null : "file")}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface"
                 >
-                  <span>Draf ({drafts.length})</span>
+                  <FolderOpen className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+                  <span>File</span>
                   <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                 </button>
 
-                {openMenu === "drafts" ? (
+                {openMenu === "file" ? (
                   <div
                     role="menu"
-                    aria-label="Kelola draf CV"
-                    className="absolute top-full left-0 z-50 mt-1 w-72 rounded-md border border-outline bg-surface p-2 shadow-lg"
+                    aria-label="Menu file CV"
+                    className="absolute top-full left-0 z-50 mt-1 w-60 rounded-md border border-outline bg-surface p-1.5 shadow-lg"
                   >
-                    <p className="px-2 py-1 text-[11px] font-semibold tracking-wider text-secondary uppercase">
-                      Draf Tersimpan
-                    </p>
-                    <div className="max-h-48 space-y-0.5 overflow-y-auto">
-                      {drafts.map((draft) => {
-                        const isActive = draft.id === activeDraft.id;
-                        return (
-                          <button
-                            key={draft.id}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              onSelectDraft(draft.id);
-                              setOpenMenu(null);
-                            }}
-                            className={`flex w-full items-center justify-between gap-2 rounded-sm px-2 py-2 text-left text-[13px] ${
-                              isActive
-                                ? "bg-surface-subtle font-semibold text-primary"
-                                : "text-secondary hover:bg-neutral hover:text-primary"
-                            }`}
-                          >
-                            <span className="truncate">
-                              {draft.draftTitle || draft.fullName || "Draf Tanpa Judul"}
-                            </span>
-                            {isActive ? (
-                              <Check
-                                className="h-3.5 w-3.5 shrink-0 text-tertiary"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="my-2 border-t border-outline" />
-
-                    <div className="space-y-0.5">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          onCreateDraft();
-                          setOpenMenu(null);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        Draf Kosong Baru
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          onDuplicateDraft(activeDraft.id);
-                          setOpenMenu(null);
-                        }}
-                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        Duplikat Draf Aktif
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          setPendingConfirm("reset");
-                        }}
-                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Kosongkan Lembar Ini
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={handleJsonExport}
-                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
-                      >
-                        <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        Ekspor Cadangan JSON
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
-                      >
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        Impor Draf JSON
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          setPendingConfirm("delete");
-                        }}
-                        className="flex w-full items-center gap-2 rounded-sm px-2 py-2 text-left text-[13px] font-medium text-error hover:bg-error/5"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Hapus Draf Ini
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => openExportDialog("json")}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
+                    >
+                      <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Ekspor Cadangan JSON</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        fileInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Impor Cadangan JSON</span>
+                    </button>
+                    <div className="my-1.5 border-t border-outline" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onRequestResetBlank();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-error hover:bg-error/5"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Kosongkan Lembar Ini</span>
+                    </button>
                   </div>
                 ) : null}
               </div>
@@ -532,7 +448,7 @@ export function DocsHeaderBar({
                 ) : null}
               </div>
 
-              {/* Toggle Sections Menu */}
+              {/* Toggle & Reorder Sections Menu */}
               <div className="relative">
                 <button
                   type="button"
@@ -559,7 +475,7 @@ export function DocsHeaderBar({
                     </p>
                     <div className="space-y-0.5">
                       {orderedSections.map((key, idx) => {
-                        const visible = isSectionVisible(activeDraft, key);
+                        const visible = isSectionVisible(cvDoc, key);
                         return (
                           <div
                             key={key}
@@ -630,10 +546,10 @@ export function DocsHeaderBar({
               >
                 <button
                   type="button"
-                  aria-pressed={activeDraft.cvLocale === "id"}
+                  aria-pressed={cvDoc.cvLocale === "id"}
                   onClick={() => setLocale("id")}
                   className={`min-h-[30px] rounded-[3px] px-2.5 text-[12px] font-semibold transition-colors ${
-                    activeDraft.cvLocale === "id"
+                    cvDoc.cvLocale === "id"
                       ? "bg-primary text-on-primary"
                       : "text-secondary hover:text-primary"
                   }`}
@@ -642,10 +558,10 @@ export function DocsHeaderBar({
                 </button>
                 <button
                   type="button"
-                  aria-pressed={activeDraft.cvLocale === "en"}
+                  aria-pressed={cvDoc.cvLocale === "en"}
                   onClick={() => setLocale("en")}
                   className={`min-h-[30px] rounded-[3px] px-2.5 text-[12px] font-semibold transition-colors ${
-                    activeDraft.cvLocale === "en"
+                    cvDoc.cvLocale === "en"
                       ? "bg-primary text-on-primary"
                       : "text-secondary hover:text-primary"
                   }`}
@@ -696,47 +612,30 @@ export function DocsHeaderBar({
 
       <MobileNavDrawer
         open={mobileMenuOpen}
-        drafts={drafts}
-        activeDraft={activeDraft}
+        document={cvDoc}
         pageCount={pageCount}
         canUndo={canUndo}
         canRedo={canRedo}
         onClose={() => setMobileMenuOpen(false)}
-        onSelectDraft={onSelectDraft}
-        onCreateDraft={onCreateDraft}
         onPreviewSample={onPreviewSample}
-        onDuplicateDraft={onDuplicateDraft}
-        onDeleteDraft={() => setPendingConfirm("delete")}
-        onResetBlank={() => setPendingConfirm("reset")}
+        onResetBlank={onRequestResetBlank}
         onLocaleChange={setLocale}
         onToggleSection={onToggleSection}
         onMoveSection={onMoveSection}
         onResetSectionOrder={onResetSectionOrder}
         onUndo={onUndo}
         onRedo={onRedo}
-        onExportJson={handleJsonExport}
+        onRequestExportJson={() => openExportDialog("json")}
         onTriggerImportJson={() => fileInputRef.current?.click()}
       />
 
-      <ConfirmDialog
-        open={pendingConfirm !== null}
-        title={pendingConfirm === "delete" ? "Hapus draf CV ini?" : "Kosongkan seluruh isi lembar?"}
-        description={
-          pendingConfirm === "delete"
-            ? `Draf "${activeDraft.draftTitle || "CV Harvard"}" akan dihapus permanen dari penyimpanan browser ini.`
-            : `Seluruh isian pada draf "${activeDraft.draftTitle || "CV Harvard"}" akan direset menjadi lembar kosong baru.`
-        }
-        confirmLabel={pendingConfirm === "delete" ? "Ya, Hapus Draf" : "Ya, Kosongkan"}
-        variant="danger"
-        onCancel={() => setPendingConfirm(null)}
-        onConfirm={() => {
-          const action = pendingConfirm;
-          setPendingConfirm(null);
-          if (action === "delete") {
-            onDeleteDraft(activeDraft.id);
-          } else if (action === "reset") {
-            onResetBlank();
-          }
+      <ExportFilenameDialog
+        format={exportDialogFormat}
+        defaultFilename={defaultExportFilename}
+        submitting={exportingDocx}
+        onConfirm={(filename) => void handleConfirmExport(filename)}
+        onCancel={() => {
+          if (!exportingDocx) setExportDialogFormat(null);
         }}
       />
     </>

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CvPreview } from "@/components/preview";
 import { evaluateAtsScore, extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
 import { getSampleCvById } from "@/lib/cv-fixtures";
-import { useCvStore } from "@/store/cv-store";
+import { hasMeaningfulCvContent, type CvDocument } from "@/lib/cv-schema";
+import { parseCvJsonBackup, useCvStore } from "@/store/cv-store";
 import { AiRewriteDrawer } from "./ai-rewrite-drawer";
 import { AtsDrawer } from "./ats-drawer";
+import { ConfirmDialog } from "./confirm-dialog";
 import { DocsHeaderBar } from "./docs-header-bar";
 import { ErrorToast, type ErrorToastItem } from "./error-toast";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
@@ -20,39 +22,35 @@ export interface CvEditorWorkspaceProps {
   initialSampleId?: string;
 }
 
+type PendingConfirmation =
+  | { type: "reset" }
+  | { type: "sample"; sampleId: string; sampleTitle: string }
+  | { type: "import"; doc: CvDocument }
+  | null;
+
 /**
- * Full-focus Google Docs-style Pure Harvard CV studio with a fixed 794px actual-fit multi-page
- * A4 canvas, Canva/Figma-style floating zoom controls, slide-over ATS diagnostics drawer,
- * vector print mirror, and floating bottom-center error-only toast notifications.
+ * Full-focus Google Docs-style Pure Harvard CV studio in single-document mode with a fixed 794px
+ * actual-fit multi-page A4 canvas, Canva/Figma-style floating zoom controls, slide-over ATS
+ * diagnostics drawer, vector print mirror, and floating bottom-center error-only toast notifications.
  */
 export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
-  const drafts = useCvStore((s) => s.drafts);
-  const activeDraftId = useCvStore((s) => s.activeDraftId);
-  const historyByDraftId = useCvStore((s) => s.historyByDraftId);
+  const cvDoc = useCvStore((s) => s.document);
+  const history = useCvStore((s) => s.history);
   const jobDescription = useCvStore((s) => s.jobDescription);
-  const createDraft = useCvStore((s) => s.createDraft);
-  const selectDraft = useCvStore((s) => s.selectDraft);
-  const duplicateDraft = useCvStore((s) => s.duplicateDraft);
-  const deleteDraft = useCvStore((s) => s.deleteDraft);
-  const updateActiveDraft = useCvStore((s) => s.updateActiveDraft);
+  const updateDocument = useCvStore((s) => s.updateDocument);
+  const loadSample = useCvStore((s) => s.loadSample);
   const toggleSectionVisibility = useCvStore((s) => s.toggleSectionVisibility);
   const moveSection = useCvStore((s) => s.moveSection);
   const resetSectionOrder = useCvStore((s) => s.resetSectionOrder);
   const undo = useCvStore((s) => s.undo);
   const redo = useCvStore((s) => s.redo);
-  const resetActiveDraftToBlank = useCvStore((s) => s.resetActiveDraftToBlank);
+  const resetDocumentToBlank = useCvStore((s) => s.resetDocumentToBlank);
   const setJobDescription = useCvStore((s) => s.setJobDescription);
-  const exportActiveDraftJson = useCvStore((s) => s.exportActiveDraftJson);
-  const importDraftFromJson = useCvStore((s) => s.importDraftFromJson);
+  const exportDocumentJson = useCvStore((s) => s.exportDocumentJson);
+  const applyImportedDocument = useCvStore((s) => s.applyImportedDocument);
 
-  const activeDraft = useMemo(
-    () => drafts.find((d) => d.id === activeDraftId) ?? drafts[0]!,
-    [drafts, activeDraftId]
-  );
-
-  const activeHistory = historyByDraftId[activeDraft.id];
-  const canUndo = (activeHistory?.past.length ?? 0) > 0;
-  const canRedo = (activeHistory?.future.length ?? 0) > 0;
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
 
   const appliedQueryRef = useRef(false);
   const stageRef = useRef<HTMLElement>(null);
@@ -62,11 +60,12 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
   const [atsDrawerOpen, setAtsDrawerOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation>(null);
   const [errorToast, setErrorToast] = useState<ErrorToastItem | null>(null);
 
   const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI === "true";
 
-  const hasActiveModal = Boolean(previewSampleId || atsDrawerOpen || aiTarget);
+  const hasActiveModal = Boolean(previewSampleId || atsDrawerOpen || aiTarget || pendingConfirm);
 
   const zoom = useCanvasZoom(stageRef, {
     paddingPx: 32,
@@ -97,9 +96,9 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     if (appliedQueryRef.current || !initialSampleId) return;
     appliedQueryRef.current = true;
     if (getSampleCvById(initialSampleId)) {
-      createDraft(initialSampleId);
+      loadSample(initialSampleId, { skipHistory: true });
     }
-  }, [initialSampleId, createDraft]);
+  }, [initialSampleId, loadSample]);
 
   // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)
   useEffect(() => {
@@ -116,7 +115,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         return;
       }
 
-      // Allow native undo/redo inside non-editor inputs (e.g. unrelated search/dialog fields)
+      // Allow native undo/redo inside non-editor inputs (e.g. unrelated dialog fields)
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (target) {
         const isEditableField =
@@ -124,9 +123,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable;
-        const isCvEditorField = Boolean(
-          target.closest("#aksara-a4-editor-sheet") || target.dataset.cvEditorInput === "true"
-        );
+        const isCvEditorField = Boolean(target.closest("#aksara-a4-editor-sheet"));
         if (isEditableField && !isCvEditorField) {
           return;
         }
@@ -145,8 +142,8 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   }, [hasActiveModal, undo, redo]);
 
   const atsEvaluation = useMemo(
-    () => evaluateAtsScore(activeDraft, jobDescription),
-    [activeDraft, jobDescription]
+    () => evaluateAtsScore(cvDoc, jobDescription),
+    [cvDoc, jobDescription]
   );
 
   const targetKeywords = useMemo(
@@ -154,8 +151,60 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     [jobDescription]
   );
 
+  const handleRequestApplySample = useCallback(
+    (sampleId: string) => {
+      const sample = getSampleCvById(sampleId);
+      setPreviewSampleId(null);
+      if (!sample) return;
+
+      if (hasMeaningfulCvContent(cvDoc)) {
+        setPendingConfirm({
+          type: "sample",
+          sampleId,
+          sampleTitle: sample.draftTitle.replace(/^Contoh —\s*/, ""),
+        });
+        return;
+      }
+
+      loadSample(sampleId);
+    },
+    [cvDoc, loadSample]
+  );
+
+  const handleImportJsonContent = useCallback(
+    (jsonString: string) => {
+      const parsed = parseCvJsonBackup(jsonString);
+      if (!parsed.ok) {
+        showErrorToast(parsed.error);
+        return;
+      }
+
+      if (hasMeaningfulCvContent(cvDoc)) {
+        setPendingConfirm({ type: "import", doc: parsed.data });
+        return;
+      }
+
+      applyImportedDocument(parsed.data);
+    },
+    [cvDoc, applyImportedDocument, showErrorToast]
+  );
+
+  const handleConfirmPendingAction = useCallback(() => {
+    const action = pendingConfirm;
+    setPendingConfirm(null);
+    if (!action) return;
+
+    if (action.type === "reset") {
+      resetDocumentToBlank();
+    } else if (action.type === "sample") {
+      loadSample(action.sampleId);
+    } else if (action.type === "import") {
+      applyImportedDocument(action.doc);
+    }
+  }, [pendingConfirm, resetDocumentToBlank, loadSample, applyImportedDocument]);
+
   const handleApplyAiSuggestion = (target: AiRewriteTarget, suggestion: string) => {
-    updateActiveDraft(
+    updateDocument(
       (draft) => {
         if (target.section === "experiences") {
           return {
@@ -206,30 +255,61 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     setAiTarget(null);
   };
 
+  const confirmDialogConfig = (() => {
+    if (!pendingConfirm) {
+      return {
+        title: "",
+        description: "",
+        confirmLabel: "",
+        variant: "danger" as const,
+      };
+    }
+    if (pendingConfirm.type === "reset") {
+      return {
+        title: "Kosongkan seluruh isi lembar?",
+        description:
+          "Seluruh isian pada lembar CV ini akan direset menjadi lembar kosong baru. Anda tetap dapat membatalkannya lewat Urungkan (Ctrl+Z).",
+        confirmLabel: "Ya, Kosongkan",
+        variant: "danger" as const,
+      };
+    }
+    if (pendingConfirm.type === "sample") {
+      return {
+        title: `Gunakan contoh "${pendingConfirm.sampleTitle}"?`,
+        description:
+          "Isi lembar CV saat ini akan diganti dengan contoh terpilih. Anda tetap dapat mengembalikan isi sebelumnya lewat Urungkan (Ctrl+Z).",
+        confirmLabel: "Ya, Gunakan Contoh",
+        variant: "primary" as const,
+      };
+    }
+    return {
+      title: "Timpa lembar CV dengan file impor?",
+      description:
+        "Isi lembar CV saat ini akan diganti dengan data dari file cadangan JSON. Anda tetap dapat mengembalikan isi sebelumnya lewat Urungkan (Ctrl+Z).",
+      confirmLabel: "Ya, Impor CV",
+      variant: "primary" as const,
+    };
+  })();
+
   return (
     <div className="flex min-h-screen flex-col bg-surface-subtle print:min-h-0 print:bg-white">
       <DocsHeaderBar
-        drafts={drafts}
-        activeDraft={activeDraft}
+        document={cvDoc}
         atsScore={atsEvaluation.score}
         pageCount={pageCount}
         canUndo={canUndo}
         canRedo={canRedo}
-        onSelectDraft={selectDraft}
-        onCreateDraft={() => createDraft()}
         onPreviewSample={setPreviewSampleId}
-        onDuplicateDraft={duplicateDraft}
-        onDeleteDraft={deleteDraft}
-        onResetBlank={resetActiveDraftToBlank}
-        onUpdateActive={(patch) => updateActiveDraft(patch)}
+        onRequestResetBlank={() => setPendingConfirm({ type: "reset" })}
+        onUpdateDocument={(patch) => updateDocument(patch)}
         onToggleSection={toggleSectionVisibility}
         onMoveSection={moveSection}
         onResetSectionOrder={resetSectionOrder}
         onUndo={undo}
         onRedo={redo}
         onOpenAtsDrawer={() => setAtsDrawerOpen(true)}
-        onExportJson={exportActiveDraftJson}
-        onImportJson={importDraftFromJson}
+        onExportJson={exportDocumentJson}
+        onImportJsonContent={handleImportJsonContent}
         onError={showErrorToast}
         onFocusFullName={focusFullNameField}
       />
@@ -256,11 +336,11 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
             }}
           >
             <HarvardInlineSheet
-              doc={activeDraft}
+              doc={cvDoc}
               aiEnabled={aiEnabled}
               effectiveZoom={zoom.effectiveZoom}
               fullNameInputRef={fullNameInputRef}
-              onUpdate={(patch) => updateActiveDraft(patch)}
+              onUpdate={(patch) => updateDocument(patch)}
               onRequestAiRewrite={setAiTarget}
               onPageCountChange={setPageCount}
             />
@@ -268,7 +348,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         </div>
 
         {/* Print: Clean Semantic Pure Harvard Vector Mirror (unscaled true A4) */}
-        <CvPreview doc={activeDraft} printOnly />
+        <CvPreview doc={cvDoc} printOnly />
       </main>
 
       <ZoomControls
@@ -286,16 +366,13 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
       <SamplePreviewModal
         sampleId={previewSampleId}
         onSelectSample={setPreviewSampleId}
-        onUseAsNewDraft={(sampleId) => {
-          createDraft(sampleId);
-          setPreviewSampleId(null);
-        }}
+        onApplySample={handleRequestApplySample}
         onClose={() => setPreviewSampleId(null)}
       />
 
       <AtsDrawer
         open={atsDrawerOpen}
-        doc={activeDraft}
+        doc={cvDoc}
         jobDescription={jobDescription}
         onJobDescriptionChange={setJobDescription}
         onClose={() => setAtsDrawerOpen(false)}
@@ -306,6 +383,16 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         targetKeywords={targetKeywords}
         onApplySuggestion={handleApplyAiSuggestion}
         onClose={() => setAiTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        title={confirmDialogConfig.title}
+        description={confirmDialogConfig.description}
+        confirmLabel={confirmDialogConfig.confirmLabel}
+        variant={confirmDialogConfig.variant}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={handleConfirmPendingAction}
       />
 
       <ErrorToast toast={errorToast} onDismiss={dismissErrorToast} />
