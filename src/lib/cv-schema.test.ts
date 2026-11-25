@@ -5,6 +5,7 @@ import {
   cvDocumentSchema,
   getOrderedSectionKeys,
   getSectionLabels,
+  hasMeaningfulCvContent,
   isDefaultSectionOrder,
   normalizeLegacyCvInput,
   normalizeSectionOrder,
@@ -216,6 +217,21 @@ describe("cvDocumentSchema (Pure Harvard)", () => {
     });
     expect(isDefaultSectionOrder(customDoc)).toBe(false);
     expect(sanitizeCvForExport(customDoc).sectionOrder?.[0]).toBe("educations");
+  });
+
+  it("detects whether a CV has meaningful user content including inside hidden sections", () => {
+    const empty = createEmptyCvDraft();
+    expect(hasMeaningfulCvContent(empty)).toBe(false);
+
+    expect(hasMeaningfulCvContent(createEmptyCvDraft({ fullName: "Anisa" }))).toBe(true);
+    expect(
+      hasMeaningfulCvContent(
+        createEmptyCvDraft({
+          hiddenSections: ["summary"],
+          summary: "Ringkasan yang sedang disembunyikan",
+        })
+      )
+    ).toBe(true);
   });
 });
 

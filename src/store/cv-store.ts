@@ -12,17 +12,17 @@ import {
 } from "@/lib/cv-schema";
 import { aksaraStateStorage, type AksaraStateStorage, type StorageMode } from "./indexeddb-storage";
 
-export const MAX_HISTORY_PER_DRAFT = 50;
+export const MAX_HISTORY_ENTRIES = 50;
 export const TYPING_COALESCE_MS = 600;
 
-export interface DraftHistoryBucket {
+export interface DocumentHistoryState {
   past: CvDocument[];
   future: CvDocument[];
   lastRecordedAt: number;
   lastSignature: string | null;
 }
 
-export interface UpdateDraftOptions {
+export interface UpdateDocumentOptions {
   /** Force a fresh undo snapshot even within the typing coalesce window. */
   immediate?: boolean;
   /** Skip pushing a history entry (reserved for internal synchronization). */
@@ -34,63 +34,119 @@ export interface CreateCvStoreOptions {
   now?: () => number;
 }
 
+export type ParseCvJsonResult = { ok: true; data: CvDocument } | { ok: false; error: string };
+
 export interface CvStoreState {
-  drafts: CvDocument[];
-  activeDraftId: string;
+  document: CvDocument;
   jobDescription: string;
   hasHydrated: boolean;
   storageMode: StorageMode;
-  historyByDraftId: Record<string, DraftHistoryBucket>;
-  getActiveDraft: () => CvDocument;
-  createDraft: (sampleId?: string) => string;
-  selectDraft: (id: string) => void;
-  duplicateDraft: (id: string) => string | null;
-  deleteDraft: (id: string) => void;
-  updateActiveDraft: (
-    updater: Partial<CvDocument> | ((draft: CvDocument) => CvDocument),
-    options?: UpdateDraftOptions
+  history: DocumentHistoryState;
+  updateDocument: (
+    updater: Partial<CvDocument> | ((doc: CvDocument) => CvDocument),
+    options?: UpdateDocumentOptions
   ) => void;
+  loadSample: (sampleId: string, options?: UpdateDocumentOptions) => boolean;
   toggleSectionVisibility: (section: CvSectionKey) => void;
   moveSection: (section: CvSectionKey, direction: "up" | "down") => void;
   resetSectionOrder: () => void;
-  resetActiveDraftToBlank: () => void;
+  resetDocumentToBlank: () => void;
   undo: () => boolean;
   redo: () => boolean;
   canUndo: () => boolean;
   canRedo: () => boolean;
   setJobDescription: (jd: string) => void;
-  exportActiveDraftJson: () => string;
-  importDraftFromJson: (
-    jsonString: string
-  ) => { ok: true; draftId: string } | { ok: false; error: string };
+  exportDocumentJson: () => string;
+  applyImportedDocument: (imported: CvDocument) => void;
+  importDocumentFromJson: (jsonString: string) => { ok: true } | { ok: false; error: string };
   setHasHydrated: (hydrated: boolean) => void;
 }
 
-const EMPTY_HISTORY_BUCKET: DraftHistoryBucket = {
+const SINGLE_DOCUMENT_ID = "aksara-cv-document";
+
+const EMPTY_HISTORY: DocumentHistoryState = {
   past: [],
   future: [],
   lastRecordedAt: 0,
   lastSignature: null,
 };
 
-function generateDraftId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `draft-${crypto.randomUUID()}`;
+/**
+ * Validates and normalizes an uploaded AksaraCV JSON backup string before applying it
+ * to the active sheet (allowing callers to confirm before overwriting populated content).
+ */
+export function parseCvJsonBackup(jsonString: string): ParseCvJsonResult {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(jsonString);
+  } catch {
+    return {
+      ok: false,
+      error: "File JSON tidak valid atau rusak. Pastikan format JSON benar.",
+    };
   }
-  return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const normalized = normalizeLegacyCvInput(parsedJson);
+  const validation = cvDocumentSchema.safeParse(normalized);
+  if (!validation.success) {
+    const firstIssue = validation.error.issues[0]?.message ?? "Struktur CV tidak sesuai.";
+    return {
+      ok: false,
+      error: `Gagal mengimpor file CV: ${firstIssue}`,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      ...validation.data,
+      templateId: "harvard",
+    },
+  };
 }
 
-function migrateStoredDrafts(rawDrafts: unknown): CvDocument[] {
-  if (!Array.isArray(rawDrafts)) return [];
-  const valid: CvDocument[] = [];
-  for (const raw of rawDrafts) {
-    const normalized = normalizeLegacyCvInput(raw);
-    const parsed = cvDocumentSchema.safeParse(normalized);
-    if (parsed.success) {
-      valid.push(parsed.data);
+function migrateSingleDocument(rawPersisted: unknown): CvDocument {
+  if (rawPersisted && typeof rawPersisted === "object") {
+    const record = rawPersisted as {
+      document?: unknown;
+      drafts?: unknown;
+      activeDraftId?: unknown;
+    };
+
+    // v3 single-document format
+    if (record.document && typeof record.document === "object") {
+      const parsed = cvDocumentSchema.safeParse(normalizeLegacyCvInput(record.document));
+      if (parsed.success) {
+        return {
+          ...parsed.data,
+          id: SINGLE_DOCUMENT_ID,
+          templateId: "harvard",
+        };
+      }
+    }
+
+    // Legacy v1/v2 multi-draft format: preserve the user's active draft seamlessly
+    if (Array.isArray(record.drafts)) {
+      const validDrafts: CvDocument[] = [];
+      for (const raw of record.drafts) {
+        const parsed = cvDocumentSchema.safeParse(normalizeLegacyCvInput(raw));
+        if (parsed.success) {
+          validDrafts.push(parsed.data);
+        }
+      }
+      if (validDrafts.length > 0) {
+        const active =
+          validDrafts.find((draft) => draft.id === record.activeDraftId) ?? validDrafts[0]!;
+        return {
+          ...active,
+          id: SINGLE_DOCUMENT_ID,
+          templateId: "harvard",
+        };
+      }
     }
   }
-  return valid;
+
+  return createEmptyCvDraft({ id: SINGLE_DOCUMENT_ID });
 }
 
 function stripTimestamp(doc: CvDocument): Omit<CvDocument, "updatedAt"> {
@@ -99,7 +155,7 @@ function stripTimestamp(doc: CvDocument): Omit<CvDocument, "updatedAt"> {
   return rest;
 }
 
-function areDraftContentsEqual(a: CvDocument, b: CvDocument): boolean {
+function areDocumentContentsEqual(a: CvDocument, b: CvDocument): boolean {
   return JSON.stringify(stripTimestamp(a)) === JSON.stringify(stripTimestamp(b));
 }
 
@@ -117,7 +173,7 @@ function hasHighlightLengthChange(
   return false;
 }
 
-function isStructuralDraftChange(prev: CvDocument, next: CvDocument): boolean {
+function isStructuralDocumentChange(prev: CvDocument, next: CvDocument): boolean {
   if (prev.cvLocale !== next.cvLocale) return true;
   if (JSON.stringify(prev.hiddenSections ?? []) !== JSON.stringify(next.hiddenSections ?? [])) {
     return true;
@@ -165,153 +221,58 @@ function detectChangedFieldSignature(prev: CvDocument, next: CvDocument): string
 }
 
 function capHistory(entries: CvDocument[]): CvDocument[] {
-  if (entries.length <= MAX_HISTORY_PER_DRAFT) return entries;
-  return entries.slice(entries.length - MAX_HISTORY_PER_DRAFT);
+  if (entries.length <= MAX_HISTORY_ENTRIES) return entries;
+  return entries.slice(entries.length - MAX_HISTORY_ENTRIES);
 }
 
 /**
- * Factory for creating an isolated multi-draft Pure Harvard CV Zustand store
- * with per-draft in-memory Undo/Redo history and customizable section ordering.
+ * Factory for creating an isolated single-document Pure Harvard CV Zustand store
+ * with in-memory Undo/Redo history, customizable section ordering, and safe v2->v3 migration.
  */
 export function createCvStore(
   storage: AksaraStateStorage = aksaraStateStorage,
   options: CreateCvStoreOptions = {}
 ) {
   const nowClock = options.now ?? Date.now;
-  const initialDraft = createEmptyCvDraft({ id: "draft-initial-harvard" });
+  const initialDocument = createEmptyCvDraft({ id: SINGLE_DOCUMENT_ID });
 
   return create<CvStoreState>()(
     persist(
       (set, get) => ({
-        drafts: [initialDraft],
-        activeDraftId: initialDraft.id,
+        document: initialDocument,
         jobDescription: "",
         hasHydrated: false,
         storageMode: storage.getStorageMode(),
-        historyByDraftId: {},
+        history: EMPTY_HISTORY,
 
-        getActiveDraft: () => {
-          const { drafts, activeDraftId } = get();
-          return (
-            drafts.find((d) => d.id === activeDraftId) ??
-            drafts[0] ??
-            createEmptyCvDraft({ id: generateDraftId() })
-          );
-        },
-
-        createDraft: (sampleId) => {
-          const newId = generateDraftId();
-          const now = new Date().toISOString();
-          const sample = sampleId ? getSampleCvById(sampleId) : undefined;
-          const nextDraft: CvDocument = sample
-            ? {
-                ...structuredClone(sample),
-                id: newId,
-                templateId: "harvard",
-                updatedAt: now,
-              }
-            : createEmptyCvDraft({
-                id: newId,
-                updatedAt: now,
-              });
-
-          set((state) => ({
-            drafts: [nextDraft, ...state.drafts],
-            activeDraftId: newId,
-            storageMode: storage.getStorageMode(),
-          }));
-
-          return newId;
-        },
-
-        selectDraft: (id) => {
+        updateDocument: (updater, updateOptions) => {
           set((state) => {
-            if (!state.drafts.some((d) => d.id === id)) return state;
-            return { activeDraftId: id };
-          });
-        },
-
-        duplicateDraft: (id) => {
-          const source = get().drafts.find((d) => d.id === id);
-          if (!source) return null;
-
-          const newId = generateDraftId();
-          const copy: CvDocument = {
-            ...structuredClone(source),
-            id: newId,
-            templateId: "harvard",
-            draftTitle: `${source.draftTitle} (Salinan)`.slice(0, 100),
-            updatedAt: new Date().toISOString(),
-          };
-
-          set((state) => ({
-            drafts: [copy, ...state.drafts],
-            activeDraftId: newId,
-          }));
-
-          return newId;
-        },
-
-        deleteDraft: (id) => {
-          set((state) => {
-            const nextHistory = { ...state.historyByDraftId };
-            delete nextHistory[id];
-
-            const remaining = state.drafts.filter((d) => d.id !== id);
-            if (remaining.length === 0) {
-              const fallback = createEmptyCvDraft({ id: generateDraftId() });
-              return {
-                drafts: [fallback],
-                activeDraftId: fallback.id,
-                historyByDraftId: nextHistory,
-              };
-            }
-            const nextActive = state.activeDraftId === id ? remaining[0]!.id : state.activeDraftId;
-            return {
-              drafts: remaining,
-              activeDraftId: nextActive,
-              historyByDraftId: nextHistory,
-            };
-          });
-        },
-
-        updateActiveDraft: (updater, updateOptions) => {
-          set((state) => {
-            const activeDraft = state.drafts.find((d) => d.id === state.activeDraftId);
-            if (!activeDraft) return state;
-
+            const currentDoc = state.document;
             const rawUpdated =
-              typeof updater === "function" ? updater(activeDraft) : { ...activeDraft, ...updater };
-            const nowIso = new Date().toISOString();
-            const nextDraft: CvDocument = {
+              typeof updater === "function" ? updater(currentDoc) : { ...currentDoc, ...updater };
+            const nextDoc: CvDocument = {
               ...rawUpdated,
-              id: activeDraft.id,
-              templateId: "harvard" as const,
-              updatedAt: nowIso,
+              id: SINGLE_DOCUMENT_ID,
+              templateId: "harvard",
+              updatedAt: new Date().toISOString(),
             };
 
-            if (areDraftContentsEqual(activeDraft, nextDraft)) {
+            if (areDocumentContentsEqual(currentDoc, nextDoc)) {
               return state;
             }
 
-            const drafts = state.drafts.map((draft) =>
-              draft.id === activeDraft.id ? nextDraft : draft
-            );
-
             if (updateOptions?.skipHistory) {
               return {
-                drafts,
+                document: nextDoc,
                 storageMode: storage.getStorageMode(),
               };
             }
 
             const timestampMs = nowClock();
-            const bucket = state.historyByDraftId[activeDraft.id] ?? EMPTY_HISTORY_BUCKET;
+            const bucket = state.history;
             const structural =
-              Boolean(updateOptions?.immediate) || isStructuralDraftChange(activeDraft, nextDraft);
-            const signature = structural
-              ? null
-              : detectChangedFieldSignature(activeDraft, nextDraft);
+              Boolean(updateOptions?.immediate) || isStructuralDocumentChange(currentDoc, nextDoc);
+            const signature = structural ? null : detectChangedFieldSignature(currentDoc, nextDoc);
 
             const canCoalesce =
               !structural &&
@@ -322,31 +283,47 @@ export function createCvStore(
 
             const nextPast = canCoalesce
               ? bucket.past
-              : capHistory([...bucket.past, structuredClone(activeDraft)]);
+              : capHistory([...bucket.past, structuredClone(currentDoc)]);
 
             return {
-              drafts,
+              document: nextDoc,
               storageMode: storage.getStorageMode(),
-              historyByDraftId: {
-                ...state.historyByDraftId,
-                [activeDraft.id]: {
-                  past: nextPast,
-                  future: [],
-                  lastRecordedAt: timestampMs,
-                  lastSignature: signature,
-                },
+              history: {
+                past: nextPast,
+                future: [],
+                lastRecordedAt: timestampMs,
+                lastSignature: signature,
               },
             };
           });
         },
 
+        loadSample: (sampleId, loadOptions) => {
+          const sample = getSampleCvById(sampleId);
+          if (!sample) return false;
+
+          get().updateDocument(
+            () => ({
+              ...structuredClone(sample),
+              id: SINGLE_DOCUMENT_ID,
+              templateId: "harvard",
+              updatedAt: new Date().toISOString(),
+            }),
+            {
+              immediate: true,
+              skipHistory: loadOptions?.skipHistory,
+            }
+          );
+          return true;
+        },
+
         toggleSectionVisibility: (section) => {
-          get().updateActiveDraft(
-            (draft) => {
-              const current = draft.hiddenSections ?? [];
+          get().updateDocument(
+            (doc) => {
+              const current = doc.hiddenSections ?? [];
               const exists = current.includes(section);
               return {
-                ...draft,
+                ...doc,
                 hiddenSections: exists
                   ? current.filter((item) => item !== section)
                   : [...current, section],
@@ -357,13 +334,13 @@ export function createCvStore(
         },
 
         moveSection: (section, direction) => {
-          get().updateActiveDraft(
-            (draft) => {
-              const ordered = getOrderedSectionKeys(draft);
+          get().updateDocument(
+            (doc) => {
+              const ordered = getOrderedSectionKeys(doc);
               const fromIndex = ordered.indexOf(section);
-              if (fromIndex === -1) return draft;
+              if (fromIndex === -1) return doc;
               const toIndex = direction === "up" ? fromIndex - 1 : fromIndex + 1;
-              if (toIndex < 0 || toIndex >= ordered.length) return draft;
+              if (toIndex < 0 || toIndex >= ordered.length) return doc;
 
               const nextOrder = [...ordered];
               const [moved] = nextOrder.splice(fromIndex, 1);
@@ -371,7 +348,7 @@ export function createCvStore(
                 nextOrder.splice(toIndex, 0, moved);
               }
               return {
-                ...draft,
+                ...doc,
                 sectionOrder: nextOrder,
               };
             },
@@ -380,24 +357,22 @@ export function createCvStore(
         },
 
         resetSectionOrder: () => {
-          const active = get().getActiveDraft();
-          if (isDefaultSectionOrder(active)) return;
-          get().updateActiveDraft(
-            (draft) => ({
-              ...draft,
+          if (isDefaultSectionOrder(get().document)) return;
+          get().updateDocument(
+            (doc) => ({
+              ...doc,
               sectionOrder: [...CV_SECTION_KEYS],
             }),
             { immediate: true }
           );
         },
 
-        resetActiveDraftToBlank: () => {
-          get().updateActiveDraft(
-            (draft) =>
+        resetDocumentToBlank: () => {
+          get().updateDocument(
+            (doc) =>
               createEmptyCvDraft({
-                id: draft.id,
-                draftTitle: draft.draftTitle,
-                cvLocale: draft.cvLocale,
+                id: SINGLE_DOCUMENT_ID,
+                cvLocale: doc.cvLocale,
               }),
             { immediate: true }
           );
@@ -405,32 +380,25 @@ export function createCvStore(
 
         undo: () => {
           const state = get();
-          const activeDraft = state.drafts.find((d) => d.id === state.activeDraftId);
-          if (!activeDraft) return false;
+          if (state.history.past.length === 0) return false;
 
-          const bucket = state.historyByDraftId[activeDraft.id];
-          if (!bucket || bucket.past.length === 0) return false;
-
-          const previous = bucket.past[bucket.past.length - 1]!;
-          const nextPast = bucket.past.slice(0, -1);
-          const nextFuture = capHistory([...bucket.future, structuredClone(activeDraft)]);
+          const previous = state.history.past[state.history.past.length - 1]!;
+          const nextPast = state.history.past.slice(0, -1);
+          const nextFuture = capHistory([...state.history.future, structuredClone(state.document)]);
           const restored: CvDocument = {
             ...structuredClone(previous),
-            id: activeDraft.id,
+            id: SINGLE_DOCUMENT_ID,
             templateId: "harvard",
             updatedAt: new Date().toISOString(),
           };
 
           set({
-            drafts: state.drafts.map((d) => (d.id === activeDraft.id ? restored : d)),
-            historyByDraftId: {
-              ...state.historyByDraftId,
-              [activeDraft.id]: {
-                past: nextPast,
-                future: nextFuture,
-                lastRecordedAt: 0,
-                lastSignature: null,
-              },
+            document: restored,
+            history: {
+              past: nextPast,
+              future: nextFuture,
+              lastRecordedAt: 0,
+              lastSignature: null,
             },
           });
 
@@ -439,94 +407,58 @@ export function createCvStore(
 
         redo: () => {
           const state = get();
-          const activeDraft = state.drafts.find((d) => d.id === state.activeDraftId);
-          if (!activeDraft) return false;
+          if (state.history.future.length === 0) return false;
 
-          const bucket = state.historyByDraftId[activeDraft.id];
-          if (!bucket || bucket.future.length === 0) return false;
-
-          const nextSnapshot = bucket.future[bucket.future.length - 1]!;
-          const nextFuture = bucket.future.slice(0, -1);
-          const nextPast = capHistory([...bucket.past, structuredClone(activeDraft)]);
+          const nextSnapshot = state.history.future[state.history.future.length - 1]!;
+          const nextFuture = state.history.future.slice(0, -1);
+          const nextPast = capHistory([...state.history.past, structuredClone(state.document)]);
           const restored: CvDocument = {
             ...structuredClone(nextSnapshot),
-            id: activeDraft.id,
+            id: SINGLE_DOCUMENT_ID,
             templateId: "harvard",
             updatedAt: new Date().toISOString(),
           };
 
           set({
-            drafts: state.drafts.map((d) => (d.id === activeDraft.id ? restored : d)),
-            historyByDraftId: {
-              ...state.historyByDraftId,
-              [activeDraft.id]: {
-                past: nextPast,
-                future: nextFuture,
-                lastRecordedAt: 0,
-                lastSignature: null,
-              },
+            document: restored,
+            history: {
+              past: nextPast,
+              future: nextFuture,
+              lastRecordedAt: 0,
+              lastSignature: null,
             },
           });
 
           return true;
         },
 
-        canUndo: () => {
-          const state = get();
-          const bucket = state.historyByDraftId[state.activeDraftId];
-          return Boolean(bucket && bucket.past.length > 0);
-        },
+        canUndo: () => get().history.past.length > 0,
 
-        canRedo: () => {
-          const state = get();
-          const bucket = state.historyByDraftId[state.activeDraftId];
-          return Boolean(bucket && bucket.future.length > 0);
-        },
+        canRedo: () => get().history.future.length > 0,
 
         setJobDescription: (jd) => {
           set({ jobDescription: jd });
         },
 
-        exportActiveDraftJson: () => {
-          const active = get().getActiveDraft();
-          return JSON.stringify(active, null, 2);
+        exportDocumentJson: () => JSON.stringify(get().document, null, 2),
+
+        applyImportedDocument: (imported) => {
+          get().updateDocument(
+            () => ({
+              ...structuredClone(imported),
+              id: SINGLE_DOCUMENT_ID,
+              templateId: "harvard",
+              updatedAt: new Date().toISOString(),
+            }),
+            { immediate: true }
+          );
         },
 
-        importDraftFromJson: (jsonString) => {
-          let parsedJson: unknown;
-          try {
-            parsedJson = JSON.parse(jsonString);
-          } catch {
-            return {
-              ok: false,
-              error: "File JSON tidak valid atau rusak. Pastikan format JSON benar.",
-            };
-          }
-
-          const normalized = normalizeLegacyCvInput(parsedJson);
-          const validation = cvDocumentSchema.safeParse(normalized);
-          if (!validation.success) {
-            const firstIssue = validation.error.issues[0]?.message ?? "Struktur CV tidak sesuai.";
-            return {
-              ok: false,
-              error: `Gagal mengimpor draf CV: ${firstIssue}`,
-            };
-          }
-
-          const newId = generateDraftId();
-          const importedDraft: CvDocument = {
-            ...validation.data,
-            id: newId,
-            templateId: "harvard",
-            updatedAt: new Date().toISOString(),
-          };
-
-          set((state) => ({
-            drafts: [importedDraft, ...state.drafts],
-            activeDraftId: newId,
-          }));
-
-          return { ok: true, draftId: newId };
+        importDocumentFromJson: (jsonString) => {
+          const parsed = parseCvJsonBackup(jsonString);
+          if (!parsed.ok) return parsed;
+          get().applyImportedDocument(parsed.data);
+          return { ok: true };
         },
 
         setHasHydrated: (hydrated) => {
@@ -538,32 +470,20 @@ export function createCvStore(
       }),
       {
         name: "aksara-cv-store-v1",
-        version: 2,
+        version: 3,
         storage: createJSONStorage(() => storage),
         partialize: (state) => ({
-          drafts: state.drafts,
-          activeDraftId: state.activeDraftId,
+          document: state.document,
           jobDescription: state.jobDescription,
         }),
         migrate: (persistedState) => {
-          if (!persistedState || typeof persistedState !== "object") {
-            return persistedState as CvStoreState;
-          }
-          const raw = persistedState as Partial<CvStoreState>;
-          const migratedDrafts = migrateStoredDrafts(raw.drafts);
-          if (migratedDrafts.length === 0) {
-            const starter = createEmptyCvDraft({ id: generateDraftId() });
-            return {
-              ...raw,
-              drafts: [starter],
-              activeDraftId: starter.id,
-            } as CvStoreState;
-          }
-          const activeExists = migratedDrafts.some((d) => d.id === raw.activeDraftId);
+          const raw =
+            persistedState && typeof persistedState === "object"
+              ? (persistedState as { jobDescription?: unknown })
+              : {};
           return {
-            ...raw,
-            drafts: migratedDrafts,
-            activeDraftId: activeExists ? raw.activeDraftId! : migratedDrafts[0]!.id,
+            document: migrateSingleDocument(persistedState),
+            jobDescription: typeof raw.jobDescription === "string" ? raw.jobDescription : "",
           } as CvStoreState;
         },
         onRehydrateStorage: () => (state) => {
