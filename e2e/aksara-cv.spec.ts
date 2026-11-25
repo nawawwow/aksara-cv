@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
-  test("root editor loads cleanly with zero console errors, zero overflow, and legacy routes redirect to /", async ({
+test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
+  test("root editor loads cleanly with zero console errors, zero overflow, no multi-draft chrome, and legacy routes redirect to /", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -11,6 +11,8 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
 
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("lang", "id");
+    await expect(page.getByLabel("Judul dokumen draf CV")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Draf \(/i })).toHaveCount(0);
 
     const hasOverflow = await page.evaluate(() => {
       return document.documentElement.scrollWidth > document.documentElement.clientWidth;
@@ -24,7 +26,7 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     }
   });
 
-  test("edits Harvard CV inline, allows clearing title, persists across reload on 127.0.0.1, scores ATS with dialog focus trap, exports DOCX, and prints A4", async ({
+  test("edits Harvard CV inline, persists across reload on 127.0.0.1, scores ATS with dialog focus trap, prompts filename for DOCX export, and prints A4", async ({
     page,
   }) => {
     await page.goto("/");
@@ -32,13 +34,6 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     const editorSheet = page.locator("#aksara-a4-editor-sheet");
     await expect(editorSheet).toBeVisible();
     await expect(page.getByTestId("a4-page-count-badge")).toHaveText("1 Hal. A4");
-
-    // Draft title can be cleared freely and restores default fallback on blur
-    const titleInput = page.getByLabel("Judul dokumen draf CV");
-    await titleInput.fill("");
-    await expect(titleInput).toHaveValue("");
-    await titleInput.blur();
-    await expect(titleInput).toHaveValue("CV Harvard");
 
     // Inline full name edit + Harvard geometry checks
     const nameInput = page.getByLabel("Nama Lengkap");
@@ -84,10 +79,7 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     await page.getByRole("button", { name: /Tutup panel skor ATS/i }).click();
     await expect(atsDialog).toBeHidden();
 
-    // Verify DOCX export endpoint returns HTTP 200 Pure Harvard OOXML attachment
-    const docxResponsePromise = page.waitForResponse(
-      (res) => res.url().includes("/api/export/docx") && res.request().method() === "POST"
-    );
+    // Verify DOCX export opens filename dialog, accepts custom filename, and returns HTTP 200 OOXML
     const desktopDocxBtn = page.getByRole("button", { name: /Unduh DOCX/i });
     if (await desktopDocxBtn.isVisible()) {
       await desktopDocxBtn.click();
@@ -95,11 +87,23 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
       await page.getByRole("button", { name: /^Unduh$/i }).click();
       await page.getByRole("menuitem", { name: /Unduh DOCX/i }).click();
     }
+
+    const filenameDialog = page.getByRole("dialog", { name: /Unduh Dokumen DOCX/i });
+    await expect(filenameDialog).toBeVisible();
+    const filenameInput = filenameDialog.getByRole("textbox", { name: "Nama File" });
+    await expect(filenameInput).toHaveValue("Anisa-Kartika-CV");
+    await filenameInput.fill("CV Anisa 2026");
+
+    const docxResponsePromise = page.waitForResponse(
+      (res) => res.url().includes("/api/export/docx") && res.request().method() === "POST"
+    );
+    await filenameDialog.getByRole("button", { name: /Unduh DOCX/i }).click();
     const docxResponse = await docxResponsePromise;
     expect(docxResponse.status()).toBe(200);
     expect(docxResponse.headers()["content-type"]).toContain(
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     );
+    await expect(filenameDialog).toBeHidden();
 
     // Verify @media print hides editor chrome and reveals clean Pure Harvard vector print mirror
     await page.emulateMedia({ media: "print" });
@@ -143,8 +147,8 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     await expect(previewDialog.getByRole("menu", { name: /Pilih tingkat zoom/i })).toBeHidden();
     await expect(previewDialog).toBeVisible();
 
-    // Confirm "Jadikan Draf Baru"
-    await previewDialog.getByRole("button", { name: /Jadikan Draf/i }).click();
+    // Applying sample on a fresh blank sheet applies directly without overwrite dialog
+    await previewDialog.getByRole("button", { name: /Gunakan Contoh/i }).click();
     await expect(previewDialog).toBeHidden();
     await expect(page.getByLabel("Nama Lengkap")).toHaveValue("Raka Pratama");
 
@@ -162,14 +166,14 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     await expect(page.locator("#aksara-a4-editor-sheet")).toHaveAttribute("data-page-count", "2");
     await page.getByRole("button", { name: /^Pas Layar$/i }).click();
 
-    // Destructive "Kosongkan Lembar Ini" is guarded by ConfirmDialog
-    const desktopDraftsBtn = page.getByRole("button", { name: /Draf \(/i });
-    if (await desktopDraftsBtn.isVisible()) {
-      await desktopDraftsBtn.click();
+    // Destructive "Kosongkan Lembar Ini" via File menu / mobile drawer is guarded by ConfirmDialog
+    const desktopFileBtn = page.getByRole("button", { name: /^File$/i });
+    if (await desktopFileBtn.isVisible()) {
+      await desktopFileBtn.click();
       await page.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }).click();
     } else {
       await page.getByRole("button", { name: /Buka menu editor/i }).click();
-      await page.getByRole("button", { name: /^Kosongkan$/i }).click();
+      await page.getByRole("button", { name: /Kosongkan Lembar/i }).click();
     }
     const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible();
@@ -189,7 +193,7 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     ).toBeVisible();
   });
 
-  test("reorders sections with 1:1 editor/print parity and supports undo/redo cleanly", async ({
+  test("reorders sections with 1:1 editor/print parity, guards sample overwrite, and supports undo/redo cleanly", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -199,9 +203,10 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
 
     await page.goto("/");
 
-    // Load Software Engineer sample so all 7 sections contain populated data for print mirror checks
+    // Load Software Engineer sample on blank sheet so all 7 sections contain populated data
     const desktopSamplesBtn = page.getByRole("button", { name: /Muat Contoh/i });
-    if (await desktopSamplesBtn.isVisible()) {
+    const isDesktop = await desktopSamplesBtn.isVisible();
+    if (isDesktop) {
       await desktopSamplesBtn.click();
       await page.getByRole("menuitem", { name: /Software Engineer/i }).click();
     } else {
@@ -209,8 +214,9 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
       await page.getByRole("button", { name: /Software Engineer/i }).click();
     }
     const previewDialog = page.getByRole("dialog", { name: /Pratinjau contoh CV/i });
-    await previewDialog.getByRole("button", { name: /Jadikan Draf/i }).click();
+    await previewDialog.getByRole("button", { name: /Gunakan Contoh/i }).click();
     await expect(previewDialog).toBeHidden();
+    await expect(page.getByLabel("Nama Lengkap")).toHaveValue("Raka Pratama");
 
     const getEditorSectionOrder = () =>
       page
@@ -230,10 +236,8 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
     ]);
 
     // Move Pendidikan up once (above Proyek) via desktop Seksi dropdown or mobile drawer
-    const desktopSectionsBtn = page.getByRole("button", { name: /Seksi \(/i });
-    const isDesktop = await desktopSectionsBtn.isVisible();
     if (isDesktop) {
-      await desktopSectionsBtn.click();
+      await page.getByRole("button", { name: /Seksi \(/i }).click();
       await page.getByRole("button", { name: "Naikkan seksi Pendidikan" }).click();
       await page.keyboard.press("Escape");
     } else {
@@ -286,6 +290,23 @@ test.describe("AksaraCV Pure Harvard Google Docs Editor E2E", () => {
       "projects",
       "educations",
     ]);
+
+    // Overwriting a populated sheet with another sample triggers ConfirmDialog & is undoable
+    if (isDesktop) {
+      await desktopSamplesBtn.click();
+      await page.getByRole("menuitem", { name: /Admin Operasional/i }).click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      await page.getByRole("button", { name: /Admin Operasional/i }).click();
+    }
+    await page
+      .getByRole("dialog", { name: /Pratinjau contoh CV/i })
+      .getByRole("button", { name: /Gunakan Contoh/i })
+      .click();
+    const overwriteConfirm = page.getByRole("alertdialog");
+    await expect(overwriteConfirm).toBeVisible();
+    await overwriteConfirm.getByRole("button", { name: /Ya, Gunakan Contoh/i }).click();
+    await expect(nameInput).toHaveValue("Bagas Wicaksono");
 
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth

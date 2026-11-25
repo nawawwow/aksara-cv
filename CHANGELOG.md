@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Per-Draft Undo / Redo History & Keyboard Shortcuts:** In-memory per-draft undo/redo stack (up to 50 snapshots per draft, `600ms` typing coalescing within the same field, and immediate snapshots for structural edits and destructive sheet resets) accessible via Google Docs-style toolbar buttons, `MobileNavDrawer` touch controls, and guarded `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` (`Cmd` on macOS) shortcuts that never leak into open modals or drawers.
+- **Undo / Redo History & Keyboard Shortcuts:** In-memory undo/redo stack (up to 50 snapshots, `600ms` typing coalescing within the same field, and immediate snapshots for structural edits, sample loads, JSON imports, and sheet resets) accessible via Google Docs-style toolbar buttons, `MobileNavDrawer` touch controls, and guarded `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` (`Cmd` on macOS) shortcuts that never leak into open modals or drawers.
 - **Customizable CV Section Ordering (`sectionOrder`):** Reorder all 7 Pure Harvard CV sections via accessible `↑` / `↓` controls and a one-click _Reset Urutan Default_ button inside both the desktop `Seksi` menu and `MobileNavDrawer`, synchronized 1:1 across the live multi-page A4 editor canvas, `@media print` vector mirror, `SamplePreviewModal`, and OOXML `.docx` export.
+- **Export Filename Prompt (`ExportFilenameDialog`):** Accessible filename dialog prefilled from the candidate's name (with automatic sanitization and extension suffix preview) before saving PDF, DOCX, or JSON backup files.
+
+### Changed
+
+- **Focused Single-Document Mode:** Simplified the free workspace from multi-draft management into a single active local-first CV document (preserving seamless v2-to-v3 IndexedDB migration of the user's active draft), replacing the `Draf (N)` menu and header document title input with a compact **File** menu (`Ekspor Cadangan JSON`, `Impor Cadangan JSON`, `Kosongkan Lembar Ini`) and guarding sample/import overwrites on populated sheets with `ConfirmDialog` plus Undo recovery.
 
 ## [1.0.0] - 2026-11-23
 

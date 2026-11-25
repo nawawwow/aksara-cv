@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, FilePlus2, X } from "lucide-react";
+import { Check, ChevronDown, FileCheck2, X } from "lucide-react";
 import { CvPreview } from "@/components/preview";
 import { Button } from "@/components/ui";
 import { SAMPLE_CV_DRAFTS, getSampleCvById } from "@/lib/cv-fixtures";
@@ -14,19 +14,19 @@ import { ZoomControls } from "./zoom-controls";
 export interface SamplePreviewModalProps {
   sampleId: string | null;
   onSelectSample: (sampleId: string) => void;
-  onUseAsNewDraft: (sampleId: string) => void;
+  onApplySample: (sampleId: string) => void;
   onClose: () => void;
 }
 
 function SamplePreviewDialog({
   sample,
   onSelectSample,
-  onUseAsNewDraft,
+  onApplySample,
   onClose,
 }: {
   sample: CvDocument;
   onSelectSample: (sampleId: string) => void;
-  onUseAsNewDraft: (sampleId: string) => void;
+  onApplySample: (sampleId: string) => void;
   onClose: () => void;
 }) {
   const dialogPanelRef = useRef<HTMLDivElement>(null);
@@ -187,12 +187,12 @@ function SamplePreviewDialog({
             {/* Primary CTA: 44px touch target on mobile, full label on desktop */}
             <Button
               variant="primary"
-              onClick={() => onUseAsNewDraft(sample.id)}
+              onClick={() => onApplySample(sample.id)}
               className="min-h-[44px] shrink-0 px-3 text-[12.5px] sm:order-2 sm:min-h-[40px] sm:px-3.5 sm:text-[13px]"
             >
-              <FilePlus2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+              <FileCheck2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               <span>
-                Jadikan Draf <span className="hidden sm:inline">Baru</span>
+                Gunakan Contoh <span className="hidden sm:inline">Ini</span>
               </span>
             </Button>
           </div>
@@ -274,12 +274,12 @@ function SamplePreviewDialog({
 
 /**
  * Distraction-free read-only actual-fit 794px A4 preview modal for browsing Indonesian Harvard CV
- * examples before deciding to copy one into the user's drafts.
+ * examples before applying one to the active sheet.
  */
 export function SamplePreviewModal({
   sampleId,
   onSelectSample,
-  onUseAsNewDraft,
+  onApplySample,
   onClose,
 }: SamplePreviewModalProps) {
   if (!sampleId) return null;
@@ -291,7 +291,7 @@ export function SamplePreviewModal({
     <SamplePreviewDialog
       sample={sample}
       onSelectSample={onSelectSample}
-      onUseAsNewDraft={onUseAsNewDraft}
+      onApplySample={onApplySample}
       onClose={onClose}
     />
   );

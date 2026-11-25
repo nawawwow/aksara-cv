@@ -4,15 +4,11 @@ import { useRef } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Check,
-  Copy,
   FileDown,
   FileText,
-  Plus,
   Redo2,
   RotateCcw,
   Sparkles,
-  Trash2,
   Undo2,
   Upload,
   X,
@@ -32,17 +28,12 @@ import { useDialogA11y } from "./use-dialog-a11y";
 
 export interface MobileNavDrawerProps {
   open: boolean;
-  drafts: CvDocument[];
-  activeDraft: CvDocument;
+  document: CvDocument;
   pageCount: number;
   canUndo: boolean;
   canRedo: boolean;
   onClose: () => void;
-  onSelectDraft: (id: string) => void;
-  onCreateDraft: () => void;
   onPreviewSample: (sampleId: string) => void;
-  onDuplicateDraft: (id: string) => void;
-  onDeleteDraft: (id: string) => void;
   onResetBlank: () => void;
   onLocaleChange: (locale: CvLocale) => void;
   onToggleSection: (section: CvSectionKey) => void;
@@ -50,27 +41,22 @@ export interface MobileNavDrawerProps {
   onResetSectionOrder: () => void;
   onUndo: () => void;
   onRedo: () => void;
-  onExportJson: () => void;
+  onRequestExportJson: () => void;
   onTriggerImportJson: () => void;
 }
 
 /**
  * Slide-over left navigation drawer holding secondary editor controls on mobile (< md)
- * so the sticky top bar remains an ultra-slim single row (~52px).
+ * so the sticky top bar remains an ultra-slim single row (56px).
  */
 export function MobileNavDrawer({
   open,
-  drafts,
-  activeDraft,
+  document,
   pageCount,
   canUndo,
   canRedo,
   onClose,
-  onSelectDraft,
-  onCreateDraft,
   onPreviewSample,
-  onDuplicateDraft,
-  onDeleteDraft,
   onResetBlank,
   onLocaleChange,
   onToggleSection,
@@ -78,7 +64,7 @@ export function MobileNavDrawer({
   onResetSectionOrder,
   onUndo,
   onRedo,
-  onExportJson,
+  onRequestExportJson,
   onTriggerImportJson,
 }: MobileNavDrawerProps) {
   const panelRef = useRef<HTMLElement>(null);
@@ -91,10 +77,10 @@ export function MobileNavDrawer({
 
   if (!open) return null;
 
-  const labels = getSectionLabels(activeDraft.cvLocale);
-  const orderedSections = getOrderedSectionKeys(activeDraft);
-  const isDefaultOrder = isDefaultSectionOrder(activeDraft);
-  const visibleCount = CV_SECTION_KEYS.filter((key) => isSectionVisible(activeDraft, key)).length;
+  const labels = getSectionLabels(document.cvLocale);
+  const orderedSections = getOrderedSectionKeys(document);
+  const isDefaultOrder = isDefaultSectionOrder(document);
+  const visibleCount = CV_SECTION_KEYS.filter((key) => isSectionVisible(document, key)).length;
 
   return (
     <div
@@ -150,10 +136,10 @@ export function MobileNavDrawer({
             >
               <button
                 type="button"
-                aria-pressed={activeDraft.cvLocale === "id"}
+                aria-pressed={document.cvLocale === "id"}
                 onClick={() => onLocaleChange("id")}
                 className={`min-h-[30px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
-                  activeDraft.cvLocale === "id"
+                  document.cvLocale === "id"
                     ? "bg-primary text-on-primary"
                     : "text-secondary hover:text-primary"
                 }`}
@@ -162,10 +148,10 @@ export function MobileNavDrawer({
               </button>
               <button
                 type="button"
-                aria-pressed={activeDraft.cvLocale === "en"}
+                aria-pressed={document.cvLocale === "en"}
                 onClick={() => onLocaleChange("en")}
                 className={`min-h-[30px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
-                  activeDraft.cvLocale === "en"
+                  document.cvLocale === "en"
                     ? "bg-primary text-on-primary"
                     : "text-secondary hover:text-primary"
                 }`}
@@ -203,69 +189,19 @@ export function MobileNavDrawer({
             </button>
           </div>
 
-          {/* Drafts Section */}
-          <section aria-label="Kelola draf CV mobile">
+          {/* File Actions Section */}
+          <section aria-label="Menu file CV mobile">
             <p className="mb-2 text-[11px] font-semibold tracking-wider text-secondary uppercase">
-              Draf Tersimpan ({drafts.length})
+              File
             </p>
-            <div className="max-h-36 space-y-1 overflow-y-auto">
-              {drafts.map((draft) => {
-                const isActive = draft.id === activeDraft.id;
-                return (
-                  <button
-                    key={draft.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectDraft(draft.id);
-                      onClose();
-                    }}
-                    className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] ${
-                      isActive
-                        ? "bg-surface-subtle font-semibold text-primary"
-                        : "text-secondary hover:bg-neutral hover:text-primary"
-                    }`}
-                  >
-                    <span className="truncate">
-                      {draft.draftTitle || draft.fullName || "Draf Tanpa Judul"}
-                    </span>
-                    {isActive ? (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-tertiary" aria-hidden="true" />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
-                  onCreateDraft();
                   onClose();
+                  onRequestExportJson();
                 }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12px] font-medium text-primary hover:bg-neutral"
-              >
-                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Draf Baru</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onDuplicateDraft(activeDraft.id);
-                  onClose();
-                }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12px] font-medium text-primary hover:bg-neutral"
-              >
-                <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Duplikat</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onExportJson();
-                  onClose();
-                }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12px] font-medium text-primary hover:bg-neutral"
+                className="flex min-h-[44px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12.5px] font-medium text-primary hover:bg-neutral"
               >
                 <FileDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Ekspor JSON</span>
@@ -276,7 +212,7 @@ export function MobileNavDrawer({
                   onClose();
                   onTriggerImportJson();
                 }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12px] font-medium text-primary hover:bg-neutral"
+                className="flex min-h-[44px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12.5px] font-medium text-primary hover:bg-neutral"
               >
                 <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Impor JSON</span>
@@ -284,24 +220,13 @@ export function MobileNavDrawer({
               <button
                 type="button"
                 onClick={() => {
-                  onResetBlank();
                   onClose();
+                  onResetBlank();
                 }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12px] font-medium text-primary hover:bg-neutral"
+                className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-error/30 bg-surface px-2.5 text-[12.5px] font-medium text-error hover:bg-error/5"
               >
                 <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Kosongkan</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteDraft(activeDraft.id);
-                  onClose();
-                }}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-sm border border-error/30 bg-surface px-2.5 text-[12px] font-medium text-error hover:bg-error/5"
-              >
-                <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Hapus Draf</span>
+                <span>Kosongkan Lembar</span>
               </button>
             </div>
           </section>
@@ -341,7 +266,7 @@ export function MobileNavDrawer({
             </div>
             <div className="space-y-0.5 rounded-md border border-outline bg-neutral/50 p-1.5">
               {orderedSections.map((key, idx) => {
-                const visible = isSectionVisible(activeDraft, key);
+                const visible = isSectionVisible(document, key);
                 return (
                   <div
                     key={key}

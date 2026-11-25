@@ -39,7 +39,7 @@ AksaraCV uses the **Next.js 16 App Router** with clear boundaries between the in
 flowchart LR
     User["Job Seeker (Mobile / Desktop)"] --> Editor["Inline Pure Harvard A4 Studio (/)"]
     Editor --> Zoom["Actual-Fit 794px Canvas & Zoom Engine"]
-    Editor --> Store["Multi-Draft Store (Zustand + IndexedDB)"]
+    Editor --> Store["Single-Document Store (Zustand + IndexedDB)"]
     Editor --> ATS["Slide-Over ATS Drawer & JD Matcher"]
     Editor --> Sample["Read-Only Sample Preview Modal"]
     Editor --> PrintMirror["Semantic Print Mirror (#aksara-a4-print-sheet)"]
@@ -76,7 +76,7 @@ aksara-cv/
     │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
     │   └── ui/                # Editorial UI primitives (Button, Input, AtsBadge, DossierCard)
     ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, docx-builder, export-pdf, rate-limit)
-    ├── store/                 # Multi-draft Zustand store & IndexedDB/localStorage/memory adapter
+    ├── store/                 # Single-document Zustand store & IndexedDB/localStorage/memory adapter
     └── styles/                # Tailwind CSS v4 tokens, inline field cues & @media print rules
 ```
 
@@ -111,7 +111,7 @@ Open `http://localhost:3000` in your browser to launch the Pure Harvard inline C
 
 ## Environment
 
-Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Core CV editing, multi-draft persistence, ATS scoring, PDF printing, and DOCX export work without any third-party API keys.
+Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Core CV editing, local persistence, ATS scoring, PDF printing, and DOCX export work without any third-party API keys.
 
 | Variable | Description | Type | Default | Required |
 | :--- | :--- | :--- | :--- | :--- |

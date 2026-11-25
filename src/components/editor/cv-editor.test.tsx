@@ -1,22 +1,21 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "@/lib/cv-fixtures";
 import { useCvStore } from "@/store/cv-store";
 import { CvEditorWorkspace } from "./cv-editor-workspace";
 
-describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
+describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", () => {
   const originalEnableAi = process.env.NEXT_PUBLIC_ENABLE_AI;
 
   beforeEach(() => {
     delete process.env.NEXT_PUBLIC_ENABLE_AI;
     window.localStorage.clear();
     window.sessionStorage.clear();
-    const firstId = useCvStore.getState().createDraft("sample-software-engineer");
-    for (const draft of [...useCvStore.getState().drafts]) {
-      if (draft.id !== firstId) {
-        useCvStore.getState().deleteDraft(draft.id);
-      }
-    }
-    useCvStore.getState().setJobDescription("");
+    useCvStore.setState({
+      document: structuredClone(SAMPLE_CV_DRAFTS[0]!),
+      jobDescription: "",
+      history: { past: [], future: [], lastRecordedAt: 0, lastSignature: null },
+    });
   });
 
   afterEach(() => {
@@ -25,11 +24,17 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     } else {
       process.env.NEXT_PUBLIC_ENABLE_AI = originalEnableAi;
     }
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("edits Harvard CV fields directly inline on the A4 sheet and switches ID/EN section headers", () => {
+  it("edits Harvard CV fields directly inline on the A4 sheet without multi-draft chrome or title input", () => {
     const { container } = render(<CvEditorWorkspace />);
+
+    // Single-document mode: no draft switcher or editable document title input in header
+    expect(screen.queryByLabelText("Judul dokumen draf CV")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Draf \(/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^File$/i })).toBeInTheDocument();
 
     const nameInput = screen.getByLabelText("Nama Lengkap");
     fireEvent.change(nameInput, { target: { value: "Citra Dewi" } });
@@ -144,51 +149,142 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(screen.getByLabelText("Pengalaman 1 poin 5")).toBeInTheDocument();
   });
 
-  it("opens sample CV as a read-only preview first and only creates a draft when confirmed, with zero toast banner", () => {
+  it("guards applying a sample over a populated sheet with ConfirmDialog (with Undo recovery) and applies directly on a blank sheet", () => {
     render(<CvEditorWorkspace />);
 
-    expect(useCvStore.getState().drafts).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Draf \(1\)/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
 
-    // Open Muat Contoh menu and choose Admin Operasional sample
+    // Open Muat Contoh menu and preview Admin Operasional sample
     fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Admin Operasional/i }));
 
-    // Preview modal opens while draft count remains 1 (not auto-created)
-    const dialog = screen.getByRole("dialog", { name: /Pratinjau contoh CV/i });
-    expect(dialog).toBeInTheDocument();
-    expect(useCvStore.getState().drafts).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /Draf \(1\)/i })).toBeInTheDocument();
+    const previewDialog = screen.getByRole("dialog", { name: /Pratinjau contoh CV/i });
+    expect(previewDialog).toBeInTheDocument();
 
-    // Closing preview leaves drafts untouched
+    // Closing preview leaves active document untouched
     fireEvent.click(screen.getByRole("button", { name: /Tutup pratinjau contoh/i }));
     expect(screen.queryByRole("dialog", { name: /Pratinjau contoh CV/i })).not.toBeInTheDocument();
-    expect(useCvStore.getState().drafts).toHaveLength(1);
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
 
-    // Re-open preview and confirm "Jadikan Draf Baru"
+    // Confirming "Gunakan Contoh Ini" over populated CV opens overwrite ConfirmDialog
     fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Admin Operasional/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Jadikan Draf Baru/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Gunakan Contoh/i }));
 
-    // Draft is now created cleanly, modal closes, and no workspace banner appears
-    expect(screen.queryByRole("dialog", { name: /Pratinjau contoh CV/i })).not.toBeInTheDocument();
-    expect(useCvStore.getState().drafts).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /Draf \(2\)/i })).toBeInTheDocument();
-    expect(screen.queryByText(/dimuat sebagai draf baru/i)).not.toBeInTheDocument();
+    const confirmDialog = screen.getByRole("alertdialog");
+    expect(confirmDialog).toBeInTheDocument();
+    expect(confirmDialog).toHaveTextContent(/Gunakan contoh/i);
+
+    // Canceling keeps Raka Pratama intact
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: /Batal/i }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
+
+    // Re-confirm replaces sheet with Admin Operasional sample, and Undo restores Raka Pratama
+    fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Admin Operasional/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Gunakan Contoh/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Ya, Gunakan Contoh/i }));
+
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue(SAMPLE_CV_DRAFTS[2]!.fullName);
+
+    fireEvent.click(screen.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i }));
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
+
+    // On a blank sheet, applying a sample skips ConfirmDialog and loads directly
+    act(() => {
+      useCvStore.setState({
+        document: createEmptyCvDraft(),
+        history: { past: [], future: [], lastRecordedAt: 0, lastSignature: null },
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Muat Contoh/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Software Engineer/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Gunakan Contoh/i }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
   });
 
-  it("shows floating error toast and focuses Full Name when exporting DOCX with empty name, and shows zero banner on success", () => {
+  it("prompts for custom filename on PDF, DOCX, and JSON exports while guarding empty-name DOCX export", async () => {
+    const originalTitle = document.title;
+    let titleDuringPrint = "";
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {
+      titleDuringPrint = document.title;
+    });
+
+    const createObjectUrlMock = vi.fn(() => "blob:http://localhost/export-1");
+    const revokeObjectUrlMock = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createObjectUrlMock,
+      revokeObjectURL: revokeObjectUrlMock,
+    });
+    const downloadedNames: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      downloadedNames.push(this.download);
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(new Uint8Array([80, 75, 3, 4]), {
+          status: 200,
+          headers: { "Content-Disposition": 'attachment; filename="Raka-Pratama-CV.docx"' },
+        })
+      )
+    );
+
     render(<CvEditorWorkspace />);
 
+    // 1. PDF filename dialog -> custom title applied during window.print()
+    fireEvent.click(screen.getByRole("button", { name: /Unduh PDF/i }));
+    const pdfDialog = screen.getByRole("dialog", { name: /Simpan sebagai PDF/i });
+    const filenameInput = within(pdfDialog).getByLabelText("Nama File");
+    expect(filenameInput).toHaveValue("Raka Pratama - CV");
+
+    // Ctrl+Z inside ExportFilenameDialog must NOT undo the underlying CV
+    fireEvent.change(filenameInput, { target: { value: "CV Raka Frontend 2026" } });
+    fireEvent.keyDown(filenameInput, { key: "z", ctrlKey: true });
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
+
+    fireEvent.click(within(pdfDialog).getByRole("button", { name: /Lanjut Cetak PDF/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(titleDuringPrint).toBe("CV Raka Frontend 2026");
+    expect(document.title).toBe(originalTitle);
+
+    // 2. JSON export via File menu -> custom filename downloaded
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Ekspor Cadangan JSON/i }));
+    const jsonDialog = screen.getByRole("dialog", { name: /Simpan Cadangan JSON/i });
+    const jsonInput = within(jsonDialog).getByLabelText("Nama File");
+    expect(jsonInput).toHaveValue("Raka-Pratama-CV");
+    fireEvent.change(jsonInput, { target: { value: "Backup CV Raka" } });
+    fireEvent.click(within(jsonDialog).getByRole("button", { name: /Simpan JSON/i }));
+    expect(downloadedNames).toContain("Backup-CV-Raka.json");
+
+    // 3. DOCX export -> custom filename downloaded via /api/export/docx
+    fireEvent.click(screen.getByRole("button", { name: /Unduh DOCX/i }));
+    const docxDialog = screen.getByRole("dialog", { name: /Unduh Dokumen DOCX/i });
+    const docxInput = within(docxDialog).getByLabelText("Nama File");
+    expect(docxInput).toHaveValue("Raka-Pratama-CV");
+    fireEvent.change(docxInput, { target: { value: "Lamaran Raka Fullstack" } });
+    fireEvent.click(within(docxDialog).getByRole("button", { name: /Unduh DOCX/i }));
+
+    await waitFor(() => {
+      expect(downloadedNames).toContain("Lamaran-Raka-Fullstack.docx");
+    });
+
+    // 4. Empty fullName blocks DOCX before opening filename dialog, shows toast & focuses Nama Lengkap
     const nameInput = screen.getByLabelText("Nama Lengkap");
     fireEvent.change(nameInput, { target: { value: "" } });
-
     fireEvent.click(screen.getByRole("button", { name: /Unduh DOCX/i }));
 
+    expect(screen.queryByRole("dialog", { name: /Unduh Dokumen DOCX/i })).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/Isi nama lengkap Anda/i);
     expect(document.activeElement).toBe(nameInput);
 
-    // Dismissing manually hides the floating toast cleanly
     fireEvent.click(screen.getByRole("button", { name: /Tutup notifikasi error/i }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -201,32 +297,32 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(zoomBtn).toHaveTextContent("100%");
     expect(viewport).toHaveAttribute("data-zoom-percent", "100");
 
-    // Step up to 125%
     fireEvent.click(screen.getByRole("button", { name: /Perbesar zoom/i }));
     expect(zoomBtn).toHaveTextContent("125%");
     expect(viewport).toHaveAttribute("data-zoom-percent", "125");
 
-    // Open preset menu and pick 75%
     fireEvent.click(zoomBtn);
     fireEvent.click(screen.getByRole("menuitem", { name: "75%" }));
     expect(zoomBtn).toHaveTextContent("75%");
     expect(viewport).toHaveAttribute("data-zoom-percent", "75");
 
-    // Reset to Pas Layar
     fireEvent.click(screen.getByRole("button", { name: /^Pas Layar$/i }));
     expect(zoomBtn).toHaveTextContent("100%");
   });
 
-  it("opens the slide-over mobile left drawer and compact export dropdown cleanly", () => {
+  it("opens the simplified mobile left drawer without multi-draft controls and exposes compact export menu", () => {
     render(<CvEditorWorkspace />);
 
-    // Open mobile left menu drawer
     fireEvent.click(screen.getByRole("button", { name: /Buka menu editor/i }));
     const drawer = screen.getByRole("dialog", { name: /Menu editor mobile/i });
     expect(drawer).toBeInTheDocument();
+    expect(within(drawer).queryByText(/Draf Tersimpan/i)).not.toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: /Ekspor JSON/i })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: /Impor JSON/i })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: /Kosongkan Lembar/i })).toBeInTheDocument();
 
     // Selecting a sample from mobile drawer closes drawer and opens SamplePreviewModal
-    fireEvent.click(screen.getByRole("button", { name: /Admin Operasional/i }));
+    fireEvent.click(within(drawer).getByRole("button", { name: /Admin Operasional/i }));
     expect(screen.queryByRole("dialog", { name: /Menu editor mobile/i })).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: /Pratinjau contoh CV/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Tutup pratinjau contoh/i }));
@@ -247,7 +343,6 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     const dialog = screen.getByRole("dialog", { name: /Pratinjau contoh CV/i });
     const modal = within(dialog);
 
-    // Switch sample via compact mobile dropdown
     fireEvent.click(
       modal.getByRole("button", { name: /Pilih contoh CV, saat ini Software Engineer/i })
     );
@@ -256,13 +351,11 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
       screen.getByRole("dialog", { name: /Pratinjau contoh CV: Fresh Graduate Manajemen/i })
     ).toBeInTheDocument();
 
-    // Zoom inside modal independently
     const modalZoomBtn = modal.getByTestId("sample-zoom-percent-button");
     expect(modalZoomBtn).toHaveTextContent("100%");
     fireEvent.click(modal.getByRole("button", { name: /Perbesar zoom/i }));
     expect(modalZoomBtn).toHaveTextContent("125%");
 
-    // Pressing Escape when modal zoom popover is open closes ONLY the popover, keeping modal open
     fireEvent.click(modalZoomBtn);
     expect(modal.getByRole("menu", { name: /Pilih tingkat zoom/i })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
@@ -271,7 +364,6 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
       screen.getByRole("dialog", { name: /Pratinjau contoh CV: Fresh Graduate Manajemen/i })
     ).toBeInTheDocument();
 
-    // Ctrl+= while modal is open zooms the modal instead of the background editor
     const mainZoomBtn = screen.getByTestId("zoom-percent-button");
     expect(mainZoomBtn).toHaveTextContent("100%");
     fireEvent.keyDown(window, { key: "=", ctrlKey: true });
@@ -279,33 +371,23 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(mainZoomBtn).toHaveTextContent("100%");
   });
 
-  it("allows clearing draft title during typing, restores fallback on blur, and guards destructive actions with ConfirmDialog", () => {
+  it("guards destructive Kosongkan Lembar Ini via File menu with ConfirmDialog and handles empty Certifications add", () => {
     render(<CvEditorWorkspace />);
 
-    const titleInput = screen.getByLabelText("Judul dokumen draf CV");
-    fireEvent.change(titleInput, { target: { value: "" } });
-    expect(titleInput).toHaveValue("");
-    fireEvent.blur(titleInput);
-    expect(titleInput).toHaveValue("CV Harvard");
-
-    // Guard Kosongkan Lembar Ini with ConfirmDialog
-    fireEvent.click(screen.getByRole("button", { name: /Draf \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }));
     const confirmDialog = screen.getByRole("alertdialog");
     expect(confirmDialog).toBeInTheDocument();
 
-    // Canceling keeps fullName intact
     fireEvent.click(within(confirmDialog).getByRole("button", { name: /Batal/i }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
 
-    // Confirming clears the sheet
-    fireEvent.click(screen.getByRole("button", { name: /Draf \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }));
     fireEvent.click(screen.getByRole("button", { name: /Ya, Kosongkan/i }));
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("");
 
-    // First click on + Tambah in an empty Certifications section immediately adds Sertifikasi 2
     const certSection = screen.getByRole("region", { name: "Sertifikasi & Lisensi" });
     fireEvent.click(within(certSection).getByRole("button", { name: /Tambah/i }));
     expect(screen.getByLabelText("Sertifikasi 2")).toBeInTheDocument();
@@ -333,35 +415,29 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     expect(undoBtn).toBeDisabled();
     expect(redoBtn).toBeDisabled();
 
-    // Edit fullName inline
     const nameInput = screen.getByLabelText("Nama Lengkap");
     fireEvent.change(nameInput, { target: { value: "Dewi Lestari" } });
     expect(nameInput).toHaveValue("Dewi Lestari");
     expect(undoBtn).not.toBeDisabled();
 
-    // Undo via Ctrl+Z restores original sample name
     fireEvent.keyDown(nameInput, { key: "z", ctrlKey: true });
     expect(nameInput).toHaveValue("Raka Pratama");
     expect(undoBtn).toBeDisabled();
     expect(redoBtn).not.toBeDisabled();
 
-    // Redo via Ctrl+Shift+Z reapplies Dewi Lestari
     fireEvent.keyDown(nameInput, { key: "z", ctrlKey: true, shiftKey: true });
     expect(nameInput).toHaveValue("Dewi Lestari");
 
-    // Open AtsDrawer and fire Ctrl+Z inside JD textarea -> must NOT undo the underlying CV
     fireEvent.click(screen.getByRole("button", { name: /Skor ATS/i }));
     const jdBox = screen.getByLabelText(/Deskripsi Lowongan Target/i);
     fireEvent.keyDown(jdBox, { key: "z", ctrlKey: true });
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Dewi Lestari");
 
-    // Close AtsDrawer and undo via toolbar button
     fireEvent.click(screen.getByRole("button", { name: /Tutup panel skor ATS/i }));
     fireEvent.click(undoBtn);
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
 
-    // Destructive "Kosongkan Lembar Ini" is undoable via toolbar Undo button
-    fireEvent.click(screen.getByRole("button", { name: /Draf \(1\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Kosongkan Lembar Ini/i }));
     fireEvent.click(screen.getByRole("button", { name: /Ya, Kosongkan/i }));
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("");
@@ -393,10 +469,8 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
       "certifications",
     ]);
 
-    // Open desktop Seksi menu and move Pendidikan up twice (above Proyek and Pengalaman Kerja)
     fireEvent.click(screen.getByRole("button", { name: /Seksi \(7\/7\)/i }));
-    const moveEduUp = screen.getByRole("button", { name: "Naikkan seksi Pendidikan" });
-    fireEvent.click(moveEduUp);
+    fireEvent.click(screen.getByRole("button", { name: "Naikkan seksi Pendidikan" }));
     fireEvent.click(screen.getByRole("button", { name: "Naikkan seksi Pendidikan" }));
 
     expect(getEditorOrder().slice(0, 4)).toEqual([
@@ -412,7 +486,6 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
       "projects",
     ]);
 
-    // Reset Urutan Default appears and restores default Harvard sequence
     const resetOrderBtn = screen.getByRole("button", { name: /Reset Urutan Default/i });
     fireEvent.click(resetOrderBtn);
     expect(getEditorOrder().slice(0, 4)).toEqual([
@@ -423,7 +496,6 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
     ]);
     expect(screen.queryByRole("button", { name: /Reset Urutan Default/i })).not.toBeInTheDocument();
 
-    // Mobile drawer also exposes Undo/Redo and section reorder controls
     fireEvent.click(screen.getByRole("button", { name: /Buka menu editor/i }));
     const drawer = screen.getByRole("dialog", { name: /Menu editor mobile/i });
     fireEvent.click(within(drawer).getByRole("button", { name: "Urungkan perubahan" }));
@@ -433,5 +505,40 @@ describe("CvEditorWorkspace (Google Docs Pure Harvard Editor)", () => {
       "experiences",
       "projects",
     ]);
+  });
+
+  it("guards importing valid JSON over a populated sheet with ConfirmDialog and rejects invalid JSON with ErrorToast", async () => {
+    const { unmount } = render(<CvEditorWorkspace />);
+
+    // 1. Corrupt JSON shows ErrorToast without ConfirmDialog
+    const fileInput1 = screen.getByLabelText("Pilih file cadangan JSON CV") as HTMLInputElement;
+    const badFile = new File(["{not-valid-json"], "rusak.json", { type: "application/json" });
+    fireEvent.change(fileInput1, { target: { files: [badFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/File JSON tidak valid/i);
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    unmount();
+
+    // 2. Valid JSON over populated sheet asks confirmation first, then replaces and supports Undo
+    render(<CvEditorWorkspace />);
+    const fileInput2 = screen.getByLabelText("Pilih file cadangan JSON CV") as HTMLInputElement;
+    const importedDoc = { ...SAMPLE_CV_DRAFTS[1]!, fullName: "Sari Indah" };
+    const goodFile = new File([JSON.stringify(importedDoc)], "backup.json", {
+      type: "application/json",
+    });
+    fireEvent.change(fileInput2, { target: { files: [goodFile] } });
+
+    await waitFor(() => {
+      const alertText = screen.queryByRole("alert")?.textContent ?? null;
+      expect(alertText).toBeNull();
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Ya, Impor CV/i }));
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Sari Indah");
+
+    fireEvent.click(screen.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i }));
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
   });
 });

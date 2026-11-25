@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { CV_SECTION_KEYS, getOrderedSectionKeys } from "@/lib/cv-schema";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
+import { CV_SECTION_KEYS, getOrderedSectionKeys } from "@/lib/cv-schema";
+import {
+  MAX_HISTORY_ENTRIES,
+  TYPING_COALESCE_MS,
+  createCvStore,
+  parseCvJsonBackup,
+} from "./cv-store";
 import { createAksaraStorage } from "./indexeddb-storage";
-import { MAX_HISTORY_PER_DRAFT, TYPING_COALESCE_MS, createCvStore } from "./cv-store";
 
 describe("indexeddb-storage fallback", () => {
   it("falls back cleanly to localStorage or memory when indexedDB is unavailable", async () => {
@@ -45,7 +50,7 @@ describe("indexeddb-storage fallback", () => {
   });
 });
 
-describe("useCvStore Pure Harvard multi-draft management", () => {
+describe("useCvStore Pure Harvard single-document management", () => {
   let store: ReturnType<typeof createCvStore>;
 
   beforeEach(() => {
@@ -58,80 +63,67 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
     );
   });
 
-  it("starts with one ready-to-fill guided Pure Harvard CV draft", () => {
-    const state = store.getState();
-    expect(state.drafts.length).toBe(1);
-    const active = state.getActiveDraft();
-    expect(active.id).toBe(state.activeDraftId);
-    expect(active.templateId).toBe("harvard");
-    expect(active.fullName).toBe("");
-    expect(active.experiences.length).toBe(1);
-    expect(active.projects.length).toBe(1);
+  it("starts with one ready-to-fill guided Pure Harvard CV document", () => {
+    const doc = store.getState().document;
+    expect(doc.templateId).toBe("harvard");
+    expect(doc.fullName).toBe("");
+    expect(doc.experiences.length).toBe(1);
+    expect(doc.projects.length).toBe(1);
   });
 
-  it("creates blank and sample drafts, toggles sections, duplicates, and deletes safely", () => {
-    const blankId = store.getState().createDraft();
-    expect(store.getState().drafts.length).toBe(2);
-    expect(store.getState().activeDraftId).toBe(blankId);
-    expect(store.getState().getActiveDraft().templateId).toBe("harvard");
+  it("loads a sample into the single active document cleanly and allows undoing back", () => {
+    store.getState().updateDocument({ fullName: "Ahmad Nawawi" });
+    expect(store.getState().loadSample(SAMPLE_CV_DRAFTS[1]!.id)).toBe(true);
+    expect(store.getState().document.fullName).toBe(SAMPLE_CV_DRAFTS[1]!.fullName);
 
-    const sampleId = store.getState().createDraft(SAMPLE_CV_DRAFTS[1]!.id);
-    expect(store.getState().drafts.length).toBe(3);
-    expect(store.getState().getActiveDraft().fullName).toBe(SAMPLE_CV_DRAFTS[1]!.fullName);
+    // Undo restores user's previous CV content
+    expect(store.getState().undo()).toBe(true);
+    expect(store.getState().document.fullName).toBe("Ahmad Nawawi");
 
-    store.getState().toggleSectionVisibility("projects");
-    expect(store.getState().getActiveDraft().hiddenSections).toContain("projects");
-    store.getState().toggleSectionVisibility("projects");
-    expect(store.getState().getActiveDraft().hiddenSections).not.toContain("projects");
-
-    const dupId = store.getState().duplicateDraft(sampleId);
-    expect(dupId).not.toBeNull();
-    expect(store.getState().drafts.length).toBe(4);
-    expect(store.getState().getActiveDraft().draftTitle).toContain("(Salinan)");
-
-    for (const draft of [...store.getState().drafts]) {
-      store.getState().deleteDraft(draft.id);
-    }
-    expect(store.getState().drafts.length).toBe(1);
-    expect(store.getState().getActiveDraft().id).toBe(store.getState().activeDraftId);
+    expect(store.getState().loadSample("non-existent-sample")).toBe(false);
   });
 
-  it("updates active draft fields and refreshes updatedAt", () => {
-    const before = store.getState().getActiveDraft().updatedAt;
-    store.getState().updateActiveDraft({ fullName: "Siti Rahmawati", cvLocale: "en" });
+  it("toggles section visibility and refreshes updatedAt on updates", () => {
+    const before = store.getState().document.updatedAt;
+    store.getState().updateDocument({ fullName: "Siti Rahmawati", cvLocale: "en" });
 
-    const after = store.getState().getActiveDraft();
+    const after = store.getState().document;
     expect(after.fullName).toBe("Siti Rahmawati");
     expect(after.cvLocale).toBe("en");
     expect(after.updatedAt).not.toBe("");
     expect(typeof before).toBe("string");
+
+    store.getState().toggleSectionVisibility("projects");
+    expect(store.getState().document.hiddenSections).toContain("projects");
+    store.getState().toggleSectionVisibility("projects");
+    expect(store.getState().document.hiddenSections).not.toContain("projects");
   });
 
-  it("exports active draft to JSON and imports legacy modern-ats JSON cleanly as Pure Harvard", () => {
-    store.getState().updateActiveDraft({ fullName: "Dewi Lestari" });
-    const originalId = store.getState().activeDraftId;
-    const raw = JSON.parse(store.getState().exportActiveDraftJson()) as Record<string, unknown>;
+  it("exports document to JSON and imports legacy modern-ats JSON cleanly with undo support", () => {
+    store.getState().updateDocument({ fullName: "Nama Sebelum Impor" });
+    const raw = JSON.parse(store.getState().exportDocumentJson()) as Record<string, unknown>;
+    raw.fullName = "Dewi Lestari";
     raw.templateId = "modern-ats";
     raw.photoDataUrl = "data:image/png;base64,iVBORw0KGgo=";
 
-    const imported = store.getState().importDraftFromJson(JSON.stringify(raw));
+    const parsed = parseCvJsonBackup(JSON.stringify(raw));
+    expect(parsed.ok).toBe(true);
+
+    const imported = store.getState().importDocumentFromJson(JSON.stringify(raw));
     expect(imported.ok).toBe(true);
-    if (imported.ok) {
-      expect(imported.draftId).not.toBe(originalId);
-      const active = store.getState().getActiveDraft();
-      expect(active.fullName).toBe("Dewi Lestari");
-      expect(active.templateId).toBe("harvard");
-    }
+    expect(store.getState().document.fullName).toBe("Dewi Lestari");
+    expect(store.getState().document.templateId).toBe("harvard");
+
+    // Undo reverts imported backup back to previous CV
+    expect(store.getState().undo()).toBe(true);
+    expect(store.getState().document.fullName).toBe("Nama Sebelum Impor");
   });
 
   it("rejects malformed JSON or dangerous URL payloads during import", () => {
-    const badJson = store.getState().importDraftFromJson("{not valid json");
+    const badJson = store.getState().importDocumentFromJson("{not valid json");
     expect(badJson.ok).toBe(false);
 
-    const validJson = JSON.parse(store.getState().exportActiveDraftJson()) as Record<
-      string,
-      unknown
-    >;
+    const validJson = JSON.parse(store.getState().exportDocumentJson()) as Record<string, unknown>;
     const tampered = {
       ...validJson,
       contact: {
@@ -141,14 +133,40 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
         linkedin: "javascript:alert(1)",
       },
     };
-    const rejected = store.getState().importDraftFromJson(JSON.stringify(tampered));
+    const rejected = store.getState().importDocumentFromJson(JSON.stringify(tampered));
     expect(rejected.ok).toBe(false);
     if (!rejected.ok) {
       expect(rejected.error.length).toBeGreaterThan(5);
     }
   });
 
-  it("coalesces rapid typing within 600ms, separates field/structural changes, and supports per-draft undo/redo", () => {
+  it("migrates legacy v2 multi-draft persisted state seamlessly into the single active document", async () => {
+    const legacyDraftA = { ...SAMPLE_CV_DRAFTS[0]!, id: "legacy-a", fullName: "Draft Lama A" };
+    const legacyDraftB = { ...SAMPLE_CV_DRAFTS[1]!, id: "legacy-b", fullName: "Draft Aktif B" };
+    const storage = createAksaraStorage({
+      indexedDbFactory: undefined,
+      localStorageRef: window.localStorage,
+    });
+    await storage.setItem(
+      "aksara-cv-store-v1",
+      JSON.stringify({
+        state: {
+          drafts: [legacyDraftA, legacyDraftB],
+          activeDraftId: "legacy-b",
+          jobDescription: "Backend Engineer",
+        },
+        version: 2,
+      })
+    );
+
+    const migratedStore = createCvStore(storage);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(migratedStore.getState().document.fullName).toBe("Draft Aktif B");
+    expect(migratedStore.getState().jobDescription).toBe("Backend Engineer");
+  });
+
+  it("coalesces rapid typing within 600ms, separates field/structural changes, and recovers blank reset via undo", () => {
     let clock = 10_000;
     const timedStore = createCvStore(
       createAksaraStorage({
@@ -162,53 +180,40 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
     expect(timedStore.getState().canRedo()).toBe(false);
 
     // Rapid typing in the same field coalesces into a single undo snapshot
-    timedStore.getState().updateActiveDraft({ fullName: "A" });
+    timedStore.getState().updateDocument({ fullName: "A" });
     clock += 120;
-    timedStore.getState().updateActiveDraft({ fullName: "Ah" });
+    timedStore.getState().updateDocument({ fullName: "Ah" });
     clock += 150;
-    timedStore.getState().updateActiveDraft({ fullName: "Ahmad" });
+    timedStore.getState().updateDocument({ fullName: "Ahmad" });
 
     expect(timedStore.getState().canUndo()).toBe(true);
     expect(timedStore.getState().undo()).toBe(true);
-    expect(timedStore.getState().getActiveDraft().fullName).toBe("");
+    expect(timedStore.getState().document.fullName).toBe("");
     expect(timedStore.getState().canRedo()).toBe(true);
 
     // Redo restores "Ahmad"
     expect(timedStore.getState().redo()).toBe(true);
-    expect(timedStore.getState().getActiveDraft().fullName).toBe("Ahmad");
+    expect(timedStore.getState().document.fullName).toBe("Ahmad");
 
     // Typing after >600ms pause starts a fresh undo snapshot
     clock += TYPING_COALESCE_MS + 100;
-    timedStore.getState().updateActiveDraft({ fullName: "Ahmad Nawawi" });
+    timedStore.getState().updateDocument({ fullName: "Ahmad Nawawi" });
     expect(timedStore.getState().undo()).toBe(true);
-    expect(timedStore.getState().getActiveDraft().fullName).toBe("Ahmad");
+    expect(timedStore.getState().document.fullName).toBe("Ahmad");
 
     // New edit clears redo stack
-    timedStore.getState().updateActiveDraft({ headline: "Backend Engineer" });
+    timedStore.getState().updateDocument({ headline: "Backend Engineer" });
     expect(timedStore.getState().canRedo()).toBe(false);
 
-    // Per-draft history isolation: switching drafts does not share undo stack
-    const draft1Id = timedStore.getState().activeDraftId;
-    const draft2Id = timedStore.getState().createDraft();
-    expect(timedStore.getState().canUndo()).toBe(false);
-    timedStore.getState().updateActiveDraft({ fullName: "Fika Qoshdina" });
-    expect(timedStore.getState().canUndo()).toBe(true);
-
-    timedStore.getState().selectDraft(draft1Id);
-    expect(timedStore.getState().getActiveDraft().headline).toBe("Backend Engineer");
-    expect(timedStore.getState().canUndo()).toBe(true);
-
-    // Resetting active draft can be recovered via Undo
-    timedStore.getState().resetActiveDraftToBlank();
-    expect(timedStore.getState().getActiveDraft().fullName).toBe("");
+    // Resetting active document can be recovered via Undo
+    timedStore.getState().resetDocumentToBlank();
+    expect(timedStore.getState().document.fullName).toBe("");
     expect(timedStore.getState().undo()).toBe(true);
-    expect(timedStore.getState().getActiveDraft().fullName).toBe("Ahmad");
-
-    timedStore.getState().selectDraft(draft2Id);
-    expect(timedStore.getState().getActiveDraft().fullName).toBe("Fika Qoshdina");
+    expect(timedStore.getState().document.fullName).toBe("Ahmad");
+    expect(timedStore.getState().document.headline).toBe("Backend Engineer");
   });
 
-  it("caps per-draft undo history at MAX_HISTORY_PER_DRAFT entries", () => {
+  it("caps undo history at MAX_HISTORY_ENTRIES entries", () => {
     let clock = 1_000;
     const cappedStore = createCvStore(
       createAksaraStorage({
@@ -218,20 +223,20 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
       { now: () => clock }
     );
 
-    for (let i = 1; i <= MAX_HISTORY_PER_DRAFT + 15; i += 1) {
+    for (let i = 1; i <= MAX_HISTORY_ENTRIES + 15; i += 1) {
       clock += TYPING_COALESCE_MS + 50;
-      cappedStore.getState().updateActiveDraft({ fullName: `User ${i}` });
+      cappedStore.getState().updateDocument({ fullName: `User ${i}` });
     }
 
     let undoCount = 0;
     while (cappedStore.getState().undo()) {
       undoCount += 1;
     }
-    expect(undoCount).toBe(MAX_HISTORY_PER_DRAFT);
+    expect(undoCount).toBe(MAX_HISTORY_ENTRIES);
   });
 
   it("reorders CV sections with moveSection, resets with resetSectionOrder, and supports undo/redo", () => {
-    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([...CV_SECTION_KEYS]);
+    expect(getOrderedSectionKeys(store.getState().document)).toEqual([...CV_SECTION_KEYS]);
 
     // Boundary no-op: moving the first section up does not record history
     store.getState().moveSection("summary", "up");
@@ -239,7 +244,7 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
 
     // Move educations up above projects
     store.getState().moveSection("educations", "up");
-    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([
+    expect(getOrderedSectionKeys(store.getState().document)).toEqual([
       "summary",
       "experiences",
       "educations",
@@ -252,14 +257,14 @@ describe("useCvStore Pure Harvard multi-draft management", () => {
 
     // Undo reverts section order
     store.getState().undo();
-    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([...CV_SECTION_KEYS]);
+    expect(getOrderedSectionKeys(store.getState().document)).toEqual([...CV_SECTION_KEYS]);
 
     // Redo re-applies custom section order
     store.getState().redo();
-    expect(getOrderedSectionKeys(store.getState().getActiveDraft())[2]).toBe("educations");
+    expect(getOrderedSectionKeys(store.getState().document)[2]).toBe("educations");
 
     // Reset restores canonical default order
     store.getState().resetSectionOrder();
-    expect(getOrderedSectionKeys(store.getState().getActiveDraft())).toEqual([...CV_SECTION_KEYS]);
+    expect(getOrderedSectionKeys(store.getState().document)).toEqual([...CV_SECTION_KEYS]);
   });
 });

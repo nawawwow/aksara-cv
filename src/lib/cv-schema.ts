@@ -370,6 +370,30 @@ export function sanitizeCvForExport(doc: CvDocument): CvDocument {
 }
 
 /**
+ * Returns true if the CV document contains any user-entered content across header,
+ * contact details, or any of the 7 Pure Harvard sections (even when hidden).
+ */
+export function hasMeaningfulCvContent(doc: CvDocument): boolean {
+  const sanitized = sanitizeCvForExport({ ...doc, hiddenSections: [] });
+  return Boolean(
+    sanitized.fullName ||
+    sanitized.headline ||
+    sanitized.summary ||
+    sanitized.contact.email ||
+    sanitized.contact.phone ||
+    sanitized.contact.location ||
+    sanitized.contact.linkedin ||
+    sanitized.contact.portfolio ||
+    sanitized.experiences.length > 0 ||
+    sanitized.projects.length > 0 ||
+    sanitized.educations.length > 0 ||
+    sanitized.organizations.length > 0 ||
+    sanitized.skills.length > 0 ||
+    sanitized.certifications.length > 0
+  );
+}
+
+/**
  * Safely migrates legacy AksaraCV JSON/IndexedDB drafts (including removed modern-ats & photoDataUrl fields)
  * into the current Pure Harvard schema without throwing.
  */
