@@ -484,9 +484,21 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
 
     await page.goto("/");
 
-    // Click bottom-right Wawancara AI FAB
+    // Bottom-right Wawancara AI FAB starts compact (44px circle) and smoothly expands on hover
     const fab = page.getByRole("link", { name: /Mulai Wawancara AI/i });
     await expect(fab).toBeVisible();
+    const restBox = await fab.boundingBox();
+    expect(restBox).not.toBeNull();
+    expect(Math.round(restBox!.width)).toBeLessThanOrEqual(48);
+    expect(Math.round(restBox!.height)).toBe(44);
+
+    if (page.viewportSize()!.width >= 768) {
+      await fab.hover();
+      await page.waitForTimeout(350);
+      const hoverBox = await fab.boundingBox();
+      expect(hoverBox).not.toBeNull();
+      expect(hoverBox!.width).toBeGreaterThan(120);
+    }
     await fab.click();
 
     await expect(page).toHaveURL(/\/wawancara$/);

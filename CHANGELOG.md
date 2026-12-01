@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Hover-Expand `Wawancara AI` FAB (`InterviewFab`):** Compacted the bottom-right `Wawancara AI` button into a `44×44px` icon circle at rest that smoothly expands leftward via CSS Grid (`0fr` → `1fr`) + opacity fade to reveal the `"Wawancara AI"` label on hover or keyboard `focus-visible` (respecting `prefers-reduced-motion`).
+
 ## [1.4.0] - 2026-12-01
 
 ### Added
