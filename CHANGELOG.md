@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
 ### Added
 
 - **Google Docs-Style Collapsible Navbar (`DocsHeaderBar`):** Added a desktop minimize/expand chevron toggle (`^`/`v`) at the far right of the Tier 2 tool ribbon (plus `Ctrl+Shift+F` shortcut and `localStorage` persistence) to collapse the taller Tier 1 brand bar and maximize vertical A4 canvas space, while also adding direct _Unduh PDF_ / _Unduh DOCX_ items inside the **File** menu for quick access in compact mode.
@@ -75,7 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/nawawwow/aksara-cv/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nawawwow/aksara-cv/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nawawwow/aksara-cv/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nawawwow/aksara-cv/compare/v1.0.0...v1.1.0
