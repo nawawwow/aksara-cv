@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from "lucide-react";
 import {
   getOrderedSectionKeys,
@@ -14,7 +14,7 @@ import {
   type CvProject,
   type CvSectionKey,
 } from "@/lib/cv-schema";
-import { InlineText, InlineTextarea } from "./inline-fields";
+import { InlineAutoWidthInput, InlineTextarea } from "./inline-fields";
 import type { AiRewriteTarget } from "./types";
 import {
   A4_PAGE_HEIGHT_PX,
@@ -62,8 +62,8 @@ const PLACEHOLDERS: Record<CvLocale, HarvardPlaceholders> = {
     location: "Jakarta, Indonesia",
     phone: "+62 812-3456-7890",
     email: "email@domain.com",
-    linkedin: "linkedin.com/in/username",
-    portfolio: "portofolio.id",
+    linkedin: "LinkedIn",
+    portfolio: "Portofolio",
     summary:
       "Tulis 2–3 kalimat ringkasan profil Anda: peran inti, pengalaman utama, keahlian kunci, dan dampak nyata yang Anda berikan.",
     company: "Nama Perusahaan / Instansi",
@@ -97,8 +97,8 @@ const PLACEHOLDERS: Record<CvLocale, HarvardPlaceholders> = {
     location: "Jakarta, Indonesia",
     phone: "+62 812-3456-7890",
     email: "you@domain.com",
-    linkedin: "linkedin.com/in/username",
-    portfolio: "yourportfolio.dev",
+    linkedin: "LinkedIn",
+    portfolio: "Portfolio",
     summary:
       "Write 2–3 concise sentences highlighting your role, years of experience, core technical strengths, and measurable impact.",
     company: "Company Name",
@@ -163,7 +163,9 @@ function HarvardSectionHeader({
       data-keep-with-next="true"
       className="group/sec relative mb-1.5 border-b border-black pb-0.5"
     >
-      <h2 className="text-[12px] font-bold tracking-[0.09em] text-black uppercase">{title}</h2>
+      <h2 className="text-[12px] leading-[1.35] font-bold tracking-[0.09em] text-black uppercase">
+        {title}
+      </h2>
       {onAdd ? (
         <button
           type="button"
@@ -267,6 +269,7 @@ function BulletListEditor({
   placeholder,
   ariaPrefix,
   aiEnabled,
+  allowEmpty = false,
   controlScale = 1,
   onChange,
   onRequestAi,
@@ -275,11 +278,13 @@ function BulletListEditor({
   placeholder: string;
   ariaPrefix: string;
   aiEnabled?: boolean;
+  allowEmpty?: boolean;
   controlScale?: number;
   onChange: (next: string[]) => void;
   onRequestAi?: (bulletIndex: number, rawText: string) => void;
 }) {
   const inputRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
+  const canDeleteBullet = allowEmpty ? bullets.length > 0 : bullets.length > 1;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, bIdx: number) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -293,14 +298,16 @@ function BulletListEditor({
       return;
     }
 
-    if (event.key === "Backspace" && bullets[bIdx] === "" && bullets.length > 1) {
+    if (event.key === "Backspace" && bullets[bIdx] === "" && canDeleteBullet) {
       event.preventDefault();
       const next = bullets.filter((_, idx) => idx !== bIdx);
       onChange(next);
-      const focusIdx = Math.max(0, bIdx - 1);
-      window.requestAnimationFrame(() => {
-        inputRefs.current[focusIdx]?.focus();
-      });
+      if (next.length > 0) {
+        const focusIdx = Math.max(0, bIdx - 1);
+        window.requestAnimationFrame(() => {
+          inputRefs.current[focusIdx]?.focus();
+        });
+      }
     }
   };
 
@@ -340,7 +347,7 @@ function BulletListEditor({
                   <span>AI</span>
                 </button>
               ) : null}
-              {bullets.length > 1 ? (
+              {canDeleteBullet ? (
                 <button
                   type="button"
                   onClick={() => onChange(bullets.filter((_, idx) => idx !== bIdx))}
@@ -363,21 +370,26 @@ function ContactInlineInput({
   onChange,
   placeholder,
   label,
+  stripProtocol = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
   label: string;
+  stripProtocol?: boolean;
 }) {
-  const charLen = Math.min(Math.max((value || placeholder).length + 3, 12), 38);
+  const displayValue = stripProtocol
+    ? value.trim().replace(/^https?:\/\/(www\.)?/i, "")
+    : undefined;
+
   return (
-    <InlineText
+    <InlineAutoWidthInput
       label={label}
       value={value}
+      displayValue={displayValue}
       onChange={onChange}
       placeholder={placeholder}
-      style={{ width: `${charLen}ch`, maxWidth: "100%" }}
-      className="text-center text-[11px] leading-snug text-black"
+      inputClassName="text-center text-[11px] leading-snug text-black"
     />
   );
 }
@@ -386,7 +398,7 @@ export interface HarvardInlineSheetProps {
   doc: CvDocument;
   aiEnabled: boolean;
   effectiveZoom?: number;
-  fullNameInputRef?: RefObject<HTMLInputElement | null>;
+  fullNameFieldRef?: (el: HTMLTextAreaElement | null) => void;
   onUpdate: (patch: Partial<CvDocument>) => void;
   onRequestAiRewrite: (target: AiRewriteTarget) => void;
   onPageCountChange?: (pageCount: number) => void;
@@ -400,7 +412,7 @@ export function HarvardInlineSheet({
   doc,
   aiEnabled,
   effectiveZoom = 1,
-  fullNameInputRef,
+  fullNameFieldRef,
   onUpdate,
   onRequestAiRewrite,
   onPageCountChange,
@@ -409,7 +421,7 @@ export function HarvardInlineSheet({
   const ph = PLACEHOLDERS[doc.cvLocale];
   const controlScale = getControlInverseScale(effectiveZoom);
   const flowRef = useRef<HTMLDivElement>(null);
-  const certRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const certRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
 
   // Controlled comma-separated skills text so trailing commas/spaces remain natural while typing
   const serializedSkills = doc.skills.join(", ");
@@ -474,7 +486,7 @@ export function HarvardInlineSheet({
 
   const certificationsList = doc.certifications.length > 0 ? doc.certifications : [""];
 
-  const handleCertKeyDown = (event: KeyboardEvent<HTMLInputElement>, idx: number) => {
+  const handleCertKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, idx: number) => {
     if (event.key === "Enter") {
       event.preventDefault();
       const next = [...certificationsList];
@@ -537,16 +549,18 @@ export function HarvardInlineSheet({
       >
         {/* Classic Centered Pure Harvard Header */}
         <header data-cv-block="true" className="mb-4 border-b border-black pb-2.5 text-center">
-          <InlineText
-            inputRef={fullNameInputRef}
+          <InlineTextarea
+            textareaRef={fullNameFieldRef}
+            singleLineWrap
             label="Nama Lengkap"
             value={doc.fullName}
             onChange={(fullName) => onUpdate({ fullName })}
             placeholder={ph.fullName}
-            className="w-full text-center text-[25px] leading-tight font-bold tracking-[0.06em] text-black uppercase"
+            className="w-full text-center text-[25px] leading-[1.2] font-bold tracking-[0.06em] text-black uppercase"
           />
 
-          <InlineText
+          <InlineTextarea
+            singleLineWrap
             label="Headline atau Jabatan Target"
             value={doc.headline}
             onChange={(headline) => onUpdate({ headline })}
@@ -554,7 +568,7 @@ export function HarvardInlineSheet({
             className="mt-0.5 w-full text-center text-[12.5px] leading-snug text-black italic"
           />
 
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] leading-snug text-black">
+          <div className="mt-1 flex flex-wrap items-baseline justify-center gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-black">
             <ContactInlineInput
               label="Lokasi"
               value={doc.contact.location}
@@ -581,6 +595,7 @@ export function HarvardInlineSheet({
               value={doc.contact.linkedin ?? ""}
               onChange={(linkedin) => updateContact({ linkedin })}
               placeholder={ph.linkedin}
+              stripProtocol
             />
             <span aria-hidden="true">·</span>
             <ContactInlineInput
@@ -588,6 +603,7 @@ export function HarvardInlineSheet({
               value={doc.contact.portfolio ?? ""}
               onChange={(portfolio) => updateContact({ portfolio })}
               placeholder={ph.portfolio}
+              stripProtocol
             />
           </div>
         </header>
@@ -681,7 +697,8 @@ export function HarvardInlineSheet({
                             />
 
                             <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                              <InlineText
+                              <InlineTextarea
+                                singleLineWrap
                                 label={`Perusahaan pengalaman ${idx + 1}`}
                                 value={exp.company}
                                 placeholder={ph.company}
@@ -694,7 +711,7 @@ export function HarvardInlineSheet({
                                 }
                                 className="w-full text-[12px] leading-snug font-bold text-black"
                               />
-                              <InlineText
+                              <InlineAutoWidthInput
                                 label={`Lokasi pengalaman ${idx + 1}`}
                                 value={exp.location ?? ""}
                                 placeholder={ph.location}
@@ -705,12 +722,14 @@ export function HarvardInlineSheet({
                                     )
                                   )
                                 }
-                                className="w-44 text-right text-[11px] leading-snug text-black"
+                                containerClassName="shrink-0"
+                                inputClassName="text-right text-[11px] leading-snug text-black"
                               />
                             </div>
 
                             <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                              <InlineText
+                              <InlineTextarea
+                                singleLineWrap
                                 label={`Posisi pengalaman ${idx + 1}`}
                                 value={exp.role}
                                 placeholder={ph.role}
@@ -723,7 +742,7 @@ export function HarvardInlineSheet({
                                 }
                                 className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
                               />
-                              <InlineText
+                              <InlineAutoWidthInput
                                 label={`Periode pengalaman ${idx + 1}`}
                                 value={exp.period}
                                 placeholder={ph.period}
@@ -734,7 +753,8 @@ export function HarvardInlineSheet({
                                     )
                                   )
                                 }
-                                className="w-40 text-right text-[11px] leading-snug text-black italic"
+                                containerClassName="shrink-0"
+                                inputClassName="text-right text-[11px] leading-snug text-black italic"
                               />
                             </div>
                           </div>
@@ -830,7 +850,8 @@ export function HarvardInlineSheet({
                             />
 
                             <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                              <InlineText
+                              <InlineTextarea
+                                singleLineWrap
                                 label={`Nama proyek ${idx + 1}`}
                                 value={proj.name}
                                 placeholder={ph.projectName}
@@ -843,7 +864,7 @@ export function HarvardInlineSheet({
                                 }
                                 className="w-full text-[12px] leading-snug font-bold text-black"
                               />
-                              <InlineText
+                              <InlineAutoWidthInput
                                 label={`Konteks proyek ${idx + 1}`}
                                 value={proj.context ?? ""}
                                 placeholder={ph.projectContext}
@@ -854,12 +875,14 @@ export function HarvardInlineSheet({
                                     )
                                   )
                                 }
-                                className="w-44 text-right text-[11px] leading-snug text-black"
+                                containerClassName="shrink-0"
+                                inputClassName="text-right text-[11px] leading-snug text-black"
                               />
                             </div>
 
                             <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                              <InlineText
+                              <InlineTextarea
+                                singleLineWrap
                                 label={`Peran proyek ${idx + 1}`}
                                 value={proj.role}
                                 placeholder={ph.projectRole}
@@ -872,7 +895,7 @@ export function HarvardInlineSheet({
                                 }
                                 className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
                               />
-                              <InlineText
+                              <InlineAutoWidthInput
                                 label={`Periode proyek ${idx + 1}`}
                                 value={proj.period}
                                 placeholder={ph.period}
@@ -883,7 +906,8 @@ export function HarvardInlineSheet({
                                     )
                                   )
                                 }
-                                className="w-40 text-right text-[11px] leading-snug text-black italic"
+                                containerClassName="shrink-0"
+                                inputClassName="text-right text-[11px] leading-snug text-black italic"
                               />
                             </div>
                           </div>
@@ -947,15 +971,9 @@ export function HarvardInlineSheet({
 
                     <div className="flex flex-col gap-2.5">
                       {doc.educations.map((edu, idx) => {
-                        const degreeChars = Math.min(
-                          Math.max((edu.degree || ph.degree).length + 2, 4),
-                          18
-                        );
-                        const gpaChars = Math.min(Math.max((edu.gpa || ph.gpa).length + 2, 9), 20);
-                        const eduPeriodChars = Math.min(
-                          Math.max((edu.period || ph.period).length + 2, 11),
-                          24
-                        );
+                        const rawGpa = (edu.gpa ?? "").trim();
+                        const cleanedGpaDisplay = rawGpa.replace(/^(IPK|GPA)[:\s]*/i, "").trim();
+                        const hasEduBullets = Boolean(edu.highlights && edu.highlights.length > 0);
 
                         return (
                           <article
@@ -964,7 +982,7 @@ export function HarvardInlineSheet({
                           >
                             <div
                               data-cv-block="true"
-                              data-keep-with-next="true"
+                              data-keep-with-next={hasEduBullets ? "true" : undefined}
                               className="relative"
                             >
                               <EntryControls
@@ -979,12 +997,7 @@ export function HarvardInlineSheet({
                                       item.id === edu.id
                                         ? {
                                             ...item,
-                                            highlights: [
-                                              ...(item.highlights && item.highlights.length > 0
-                                                ? item.highlights
-                                                : [""]),
-                                              "",
-                                            ],
+                                            highlights: [...(item.highlights ?? []), ""],
                                           }
                                         : item
                                     )
@@ -1004,7 +1017,8 @@ export function HarvardInlineSheet({
                               />
 
                               <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                                <InlineText
+                                <InlineTextarea
+                                  singleLineWrap
                                   label={`Institusi pendidikan ${idx + 1}`}
                                   value={edu.institution}
                                   placeholder={ph.institution}
@@ -1017,7 +1031,7 @@ export function HarvardInlineSheet({
                                   }
                                   className="w-full text-[12px] leading-snug font-bold text-black"
                                 />
-                                <InlineText
+                                <InlineAutoWidthInput
                                   label={`Lokasi pendidikan ${idx + 1}`}
                                   value={edu.location ?? ""}
                                   placeholder={ph.location}
@@ -1028,17 +1042,17 @@ export function HarvardInlineSheet({
                                       )
                                     )
                                   }
-                                  className="w-44 text-right text-[11px] leading-snug text-black"
+                                  containerClassName="shrink-0"
+                                  inputClassName="text-right text-[11px] leading-snug text-black"
                                 />
                               </div>
 
                               <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                                <div className="flex flex-wrap items-baseline gap-0.5">
-                                  <InlineText
+                                <div className="flex flex-wrap items-baseline gap-1">
+                                  <InlineAutoWidthInput
                                     label={`Jenjang pendidikan ${idx + 1}`}
                                     value={edu.degree}
                                     placeholder={ph.degree}
-                                    style={{ width: `${degreeChars}ch`, maxWidth: "100%" }}
                                     onChange={(degree) =>
                                       updateEducations(
                                         doc.educations.map((item) =>
@@ -1046,9 +1060,11 @@ export function HarvardInlineSheet({
                                         )
                                       )
                                     }
-                                    className="text-[11.5px] leading-snug font-semibold text-black italic"
+                                    containerClassName="shrink-0"
+                                    inputClassName="text-[11.5px] leading-snug font-semibold text-black italic"
                                   />
-                                  <InlineText
+                                  <InlineTextarea
+                                    singleLineWrap
                                     label={`Jurusan pendidikan ${idx + 1}`}
                                     value={edu.fieldOfStudy ?? ""}
                                     placeholder={ph.fieldOfStudy}
@@ -1059,16 +1075,21 @@ export function HarvardInlineSheet({
                                         )
                                       )
                                     }
-                                    className="min-w-[140px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
+                                    className="min-w-[120px] flex-1 text-[11.5px] leading-snug font-semibold text-black italic"
                                   />
                                 </div>
 
-                                <div className="flex items-baseline justify-end gap-1">
-                                  <InlineText
+                                <div className="flex shrink-0 items-baseline justify-end gap-1 text-[11px] leading-snug text-black italic">
+                                  {rawGpa ? (
+                                    <span aria-hidden="true" className="select-none">
+                                      {labels.gpaLabel}:
+                                    </span>
+                                  ) : null}
+                                  <InlineAutoWidthInput
                                     label={`IPK pendidikan ${idx + 1}`}
                                     value={edu.gpa ?? ""}
+                                    displayValue={cleanedGpaDisplay}
                                     placeholder={ph.gpa}
-                                    style={{ width: `${gpaChars}ch`, maxWidth: "100%" }}
                                     onChange={(gpa) =>
                                       updateEducations(
                                         doc.educations.map((item) =>
@@ -1076,16 +1097,25 @@ export function HarvardInlineSheet({
                                         )
                                       )
                                     }
-                                    className="text-right text-[11px] leading-snug text-black italic"
+                                    containerClassName="shrink-0"
+                                    inputClassName="text-right text-[11px] leading-snug text-black italic"
                                   />
-                                  <span aria-hidden="true" className="text-[11px] text-secondary">
-                                    ·
-                                  </span>
-                                  <InlineText
+                                  {rawGpa || !edu.period.trim() ? (
+                                    <span
+                                      aria-hidden="true"
+                                      className={
+                                        rawGpa && edu.period.trim()
+                                          ? "text-black"
+                                          : "text-secondary/50"
+                                      }
+                                    >
+                                      ·
+                                    </span>
+                                  ) : null}
+                                  <InlineAutoWidthInput
                                     label={`Periode pendidikan ${idx + 1}`}
                                     value={edu.period}
                                     placeholder={ph.period}
-                                    style={{ width: `${eduPeriodChars}ch`, maxWidth: "100%" }}
                                     onChange={(period) =>
                                       updateEducations(
                                         doc.educations.map((item) =>
@@ -1093,27 +1123,29 @@ export function HarvardInlineSheet({
                                         )
                                       )
                                     }
-                                    className="text-right text-[11px] leading-snug text-black italic"
+                                    containerClassName="shrink-0"
+                                    inputClassName="text-right text-[11px] leading-snug text-black italic"
                                   />
                                 </div>
                               </div>
                             </div>
 
-                            <BulletListEditor
-                              bullets={
-                                edu.highlights && edu.highlights.length > 0 ? edu.highlights : [""]
-                              }
-                              placeholder={ph.eduHighlight}
-                              ariaPrefix={`Pendidikan ${idx + 1}`}
-                              controlScale={controlScale}
-                              onChange={(highlights) =>
-                                updateEducations(
-                                  doc.educations.map((item) =>
-                                    item.id === edu.id ? { ...item, highlights } : item
+                            {hasEduBullets ? (
+                              <BulletListEditor
+                                bullets={edu.highlights ?? []}
+                                placeholder={ph.eduHighlight}
+                                ariaPrefix={`Pendidikan ${idx + 1}`}
+                                allowEmpty
+                                controlScale={controlScale}
+                                onChange={(highlights) =>
+                                  updateEducations(
+                                    doc.educations.map((item) =>
+                                      item.id === edu.id ? { ...item, highlights } : item
+                                    )
                                   )
-                                )
-                              }
-                            />
+                                }
+                              />
+                            ) : null}
                           </article>
                         );
                       })}
@@ -1147,7 +1179,7 @@ export function HarvardInlineSheet({
                       }
                     />
 
-                    <div className="flex flex-col gap-3">
+                    <div className="flex flex-col gap-2.5">
                       {doc.organizations.map((org, idx) => (
                         <article
                           key={org.id}
@@ -1183,7 +1215,8 @@ export function HarvardInlineSheet({
                             />
 
                             <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                              <InlineText
+                              <InlineTextarea
+                                singleLineWrap
                                 label={`Nama organisasi ${idx + 1}`}
                                 value={org.organization}
                                 placeholder={ph.organization}
@@ -1196,7 +1229,7 @@ export function HarvardInlineSheet({
                                 }
                                 className="w-full text-[12px] leading-snug font-bold text-black"
                               />
-                              <InlineText
+                              <InlineAutoWidthInput
                                 label={`Lokasi organisasi ${idx + 1}`}
                                 value={org.location ?? ""}
                                 placeholder={ph.location}
@@ -1207,12 +1240,14 @@ export function HarvardInlineSheet({
                                     )
                                   )
                                 }
-                                className="w-44 text-right text-[11px] leading-snug text-black"
+                                containerClassName="shrink-0"
+                                inputClassName="text-right text-[11px] leading-snug text-black"
                               />
                             </div>
 
                             <div className="grid grid-cols-[1fr_auto] items-baseline gap-x-2">
-                              <InlineText
+                              <InlineTextarea
+                                singleLineWrap
                                 label={`Peran organisasi ${idx + 1}`}
                                 value={org.role}
                                 placeholder={ph.orgRole}
@@ -1225,7 +1260,7 @@ export function HarvardInlineSheet({
                                 }
                                 className="w-full text-[11.5px] leading-snug font-semibold text-black italic"
                               />
-                              <InlineText
+                              <InlineAutoWidthInput
                                 label={`Periode organisasi ${idx + 1}`}
                                 value={org.period}
                                 placeholder={ph.period}
@@ -1236,7 +1271,8 @@ export function HarvardInlineSheet({
                                     )
                                   )
                                 }
-                                className="w-40 text-right text-[11px] leading-snug text-black italic"
+                                containerClassName="shrink-0"
+                                inputClassName="text-right text-[11px] leading-snug text-black italic"
                               />
                             </div>
                           </div>
@@ -1309,10 +1345,11 @@ export function HarvardInlineSheet({
                       {certificationsList.map((cert, idx) => (
                         <li key={`cert-${idx}`} data-cv-block="true" className="group/cert">
                           <div className="relative">
-                            <InlineText
-                              inputRef={(el) => {
+                            <InlineTextarea
+                              textareaRef={(el) => {
                                 certRefs.current[idx] = el;
                               }}
+                              singleLineWrap
                               label={`Sertifikasi ${idx + 1}`}
                               value={cert}
                               placeholder={ph.certification}

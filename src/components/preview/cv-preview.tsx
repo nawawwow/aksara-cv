@@ -56,19 +56,18 @@ export function CvPreview({ doc, printOnly = false }: CvPreviewProps) {
       } font-harvard text-black`}
     >
       <header className="mb-4 border-b border-black pb-2.5 text-center">
-        <h1 className="text-[25px] leading-tight font-bold tracking-[0.06em] text-black uppercase">
+        <h1 className="text-[25px] leading-[1.2] font-bold tracking-[0.06em] text-black uppercase">
           {cleanDoc.fullName || "NAMA LENGKAP"}
         </h1>
 
         {cleanDoc.headline ? (
-          <p className="mt-0.5 text-[12.5px] text-black italic">{cleanDoc.headline}</p>
+          <p className="mt-0.5 text-[12.5px] leading-snug text-black italic">{cleanDoc.headline}</p>
         ) : null}
 
         {contactParts.length > 0 ? (
           <p className="mt-1 flex flex-wrap justify-center gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-black">
             {contactParts.map((item, idx) => (
-              <span key={`${item.label}-${idx}`}>
-                {idx > 0 ? <span className="mr-1.5">·</span> : null}
+              <span key={`${item.label}-${idx}`} className="inline-flex items-baseline gap-1.5">
                 {item.href ? (
                   <a
                     href={item.href}
@@ -79,8 +78,9 @@ export function CvPreview({ doc, printOnly = false }: CvPreviewProps) {
                     {item.label}
                   </a>
                 ) : (
-                  item.label
+                  <span>{item.label}</span>
                 )}
+                {idx < contactParts.length - 1 ? <span aria-hidden="true">·</span> : null}
               </span>
             ))}
           </p>

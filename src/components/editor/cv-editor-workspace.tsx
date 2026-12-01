@@ -54,7 +54,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
 
   const appliedQueryRef = useRef(false);
   const stageRef = useRef<HTMLElement>(null);
-  const fullNameInputRef = useRef<HTMLInputElement>(null);
+  const fullNameInputRef = useRef<HTMLTextAreaElement>(null);
   const toastCounterRef = useRef(0);
   const [pageCount, setPageCount] = useState(1);
   const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
@@ -339,7 +339,9 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
               doc={cvDoc}
               aiEnabled={aiEnabled}
               effectiveZoom={zoom.effectiveZoom}
-              fullNameInputRef={fullNameInputRef}
+              fullNameFieldRef={(el) => {
+                fullNameInputRef.current = el;
+              }}
               onUpdate={(patch) => updateDocument(patch)}
               onRequestAiRewrite={setAiTarget}
               onPageCountChange={setPageCount}
