@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-01
+
 ### Changed
 
 - **Hover-Expand `Wawancara AI` FAB (`InterviewFab`):** Compacted the bottom-right `Wawancara AI` button into a `44×44px` icon circle at rest that smoothly expands leftward via CSS Grid (`0fr` → `1fr`) + opacity fade to reveal the `"Wawancara AI"` label on hover or keyboard `focus-visible` (respecting `prefers-reduced-motion`).
@@ -97,7 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/nawawwow/aksara-cv/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nawawwow/aksara-cv/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nawawwow/aksara-cv/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nawawwow/aksara-cv/compare/v1.2.0...v1.2.1
