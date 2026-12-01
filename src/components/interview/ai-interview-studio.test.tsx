@@ -104,7 +104,10 @@ describe("AiInterviewStudio (/wawancara)", () => {
 
     render(<AiInterviewStudio />);
 
-    // 1. Minimal header: back link + stage indicator, zero editor toolbar clutter
+    // 1. Minimal header: sr-only page H1 + back link + stage indicator, zero editor toolbar clutter
+    expect(
+      screen.getByRole("heading", { level: 1, name: /Wawancara AI Penyusun CV AksaraCV/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Kembali/i })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("button", { name: /Unduh PDF/i })).not.toBeInTheDocument();
 
@@ -167,10 +170,12 @@ describe("AiInterviewStudio (/wawancara)", () => {
       expect(input).toHaveFocus();
     });
 
-    // 4. Finalize & view summary card (composer is disabled, should not steal focus)
+    // 4. Finalize & view summary card (H2 heading, composer disabled & does not steal focus)
     fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Draf CV Siap Diterapkan/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 2, name: /Draf CV Siap Diterapkan/i })
+      ).toBeInTheDocument();
     });
     expect(input).not.toHaveFocus();
 

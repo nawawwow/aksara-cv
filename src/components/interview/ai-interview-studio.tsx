@@ -271,7 +271,10 @@ export function AiInterviewStudio() {
   }, []);
 
   useEffect(() => {
-    scrollToLatest();
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToLatest();
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [
     session.messages.length,
     session.draftResult,
@@ -679,18 +682,20 @@ export function AiInterviewStudio() {
       {/* Ultra-minimal distraction-free top strip (no editor navbar or menus) */}
       <header className="shrink-0 border-b border-outline/80 bg-surface/95">
         <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 px-4">
+          <h1 className="sr-only">Wawancara AI Penyusun CV AksaraCV</h1>
+
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-sm px-2 text-[13.5px] font-semibold text-primary transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-sm px-2 text-[13.5px] font-semibold text-primary transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Kembali</span>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-3">
             <span
               data-testid="interview-stage-indicator"
-              className="font-mono text-[11.5px] font-medium text-secondary"
+              className="min-w-0 truncate font-mono text-[11.5px] font-medium text-secondary"
             >
               Tahap {session.stageIndex}/{INTERVIEW_STAGES.length} · {session.stageLabel}
             </span>
@@ -700,7 +705,9 @@ export function AiInterviewStudio() {
                 type="button"
                 onClick={handleRestartSession}
                 disabled={isBusy}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-sm px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-neutral hover:text-primary disabled:opacity-40"
+                aria-label="Mulai sesi wawancara baru"
+                title="Mulai sesi baru"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:opacity-40 sm:min-h-[36px] sm:min-w-0"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Mulai sesi baru</span>
@@ -715,7 +722,7 @@ export function AiInterviewStudio() {
         aria-label="Percakapan Wawancara AI AksaraCV"
         className="flex-1 overflow-y-auto px-4 py-6"
       >
-        <div className="mx-auto flex max-w-2xl flex-col gap-4">
+        <div className="mx-auto flex max-w-2xl flex-col gap-4 pb-6">
           {session.messages.length === 0 && isLoading ? (
             <div
               role="status"
@@ -751,7 +758,12 @@ export function AiInterviewStudio() {
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                   </span>
-                  <div className="flex flex-col items-start gap-1.5" aria-live="polite">
+                  <div
+                    className="flex flex-col items-start gap-1.5"
+                    aria-live="polite"
+                    aria-atomic="false"
+                    aria-relevant="additions"
+                  >
                     {visibleBubbles.map((bubbleText, bubbleIdx) => (
                       <div
                         key={`msg-${idx}-b-${bubbleIdx}`}
@@ -828,7 +840,7 @@ export function AiInterviewStudio() {
                   <CheckCircle2 className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h1 className="text-[15px] font-bold text-primary">Draf CV Siap Diterapkan</h1>
+                  <h2 className="text-[15px] font-bold text-primary">Draf CV Siap Diterapkan</h2>
                   <p className="mt-1 text-[13.5px] leading-relaxed text-secondary">
                     {session.draftResult.summaryMessage}
                   </p>
@@ -853,15 +865,15 @@ export function AiInterviewStudio() {
               ) : null}
 
               <p className="mt-3 text-[12px] text-secondary">
-                Data CV lama Anda yang tidak dibahas tetap dipertahankan, dan perubahan ini bisa
+                Data CV lama kamu yang tidak dibahas tetap dipertahankan, dan perubahan ini bisa
                 dibatalkan kapan saja lewat <strong>Undo (Ctrl+Z)</strong> di lembar editor.
               </p>
 
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <div className="mt-4 flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   onClick={handleApplyToCv}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm bg-tertiary px-4 text-[13.5px] font-semibold text-on-tertiary transition-colors hover:bg-primary focus-visible:outline-2 focus-visible:outline-tertiary"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-sm bg-tertiary px-4 text-[13.5px] font-semibold text-on-tertiary transition-colors hover:bg-primary focus-visible:outline-2 focus-visible:outline-tertiary sm:w-auto"
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   <span>Terapkan ke Lembar CV</span>
@@ -869,7 +881,7 @@ export function AiInterviewStudio() {
                 <button
                   type="button"
                   onClick={handleContinueChat}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-sm border border-outline bg-surface px-4 text-[13.5px] font-semibold text-primary transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center rounded-sm border border-outline bg-surface px-4 text-[13.5px] font-semibold text-primary transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:w-auto"
                 >
                   Lanjut Edit di Chat
                 </button>
@@ -915,7 +927,7 @@ export function AiInterviewStudio() {
                   type="button"
                   onClick={handleSkipTopic}
                   disabled={isBusy || reachedTurnLimit}
-                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-outline bg-neutral px-3 text-[12px] font-medium text-secondary transition-colors hover:border-primary/30 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-outline bg-neutral px-3.5 text-[12px] font-medium text-secondary transition-colors hover:border-primary/30 hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[34px] sm:px-3"
                 >
                   <FastForward className="h-3 w-3" aria-hidden="true" />
                   <span>
@@ -927,8 +939,8 @@ export function AiInterviewStudio() {
                   type="button"
                   onClick={handleFinalize}
                   disabled={isBusy || !hasUserReply}
-                  className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                    session.readyToFinalize || reachedTurnLimit
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-[34px] sm:px-3 ${
+                    hasUserReply && (session.readyToFinalize || reachedTurnLimit)
                       ? "border-tertiary bg-tertiary text-on-tertiary hover:bg-primary"
                       : "border-tertiary/40 bg-tertiary/10 text-tertiary hover:bg-tertiary hover:text-on-tertiary"
                   }`}
@@ -963,12 +975,12 @@ export function AiInterviewStudio() {
               aria-label="Balas pertanyaan wawancara AI"
               placeholder={
                 session.draftResult
-                  ? "Pilih Terapkan ke Lembar CV atau Lanjut Edit di Chat..."
+                  ? "Pilih tombol di atas..."
                   : reachedTurnLimit
-                    ? "Klik Selesai & Susun CV untuk menyusun lembar CV kamu..."
-                    : "Balas santai di sini... (Enter untuk kirim)"
+                    ? "Klik Selesai & Susun CV..."
+                    : "Balas santai di sini..."
               }
-              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-md border border-outline bg-neutral px-3.5 py-2.5 text-[14px] leading-snug text-primary placeholder:text-[#6b7280] focus:border-tertiary focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-md border border-outline bg-neutral px-3.5 py-2.5 text-[14px] leading-6 text-primary placeholder:text-[#6b7280] focus:border-tertiary focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
             <button
               type="submit"
