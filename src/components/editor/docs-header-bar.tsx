@@ -11,6 +11,7 @@ import {
   Download,
   FileDown,
   FileText,
+  FileUp,
   FolderOpen,
   Gauge,
   LayoutList,
@@ -116,6 +117,7 @@ export interface DocsHeaderBarProps {
   onOpenAtsDrawer: () => void;
   onExportJson: () => string;
   onImportJsonContent: (jsonString: string) => void;
+  onOpenImportCvModal: () => void;
   onError: (message: string) => void;
   onFocusFullName?: () => void;
 }
@@ -141,6 +143,7 @@ export function DocsHeaderBar({
   onOpenAtsDrawer,
   onExportJson,
   onImportJsonContent,
+  onOpenImportCvModal,
   onError,
   onFocusFullName,
 }: DocsHeaderBarProps) {
@@ -608,6 +611,18 @@ export function DocsHeaderBar({
                     <button
                       type="button"
                       role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenImportCvModal();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
+                    >
+                      <FileUp className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                      <span>Impor CV (PDF / DOCX)</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => openExportDialog("json")}
                       className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
                     >
@@ -647,13 +662,16 @@ export function DocsHeaderBar({
               <div className="relative">
                 <button
                   type="button"
+                  aria-label="Muat Contoh"
                   aria-expanded={openMenu === "samples"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "samples" ? null : "samples")}
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
-                  <span>Muat Contoh</span>
+                  <span>
+                    <span className="hidden lg:inline">Muat </span>Contoh
+                  </span>
                   <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                 </button>
 
@@ -689,10 +707,27 @@ export function DocsHeaderBar({
                 ) : null}
               </div>
 
+              {/* Direct Import PDF / DOCX CV Trigger (icon-only at md tablet so Tier 2 stays 1 row, labeled at lg+) */}
+              <button
+                type="button"
+                data-testid="toolbar-import-cv-button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onOpenImportCvModal();
+                }}
+                aria-label="Impor CV (PDF atau DOCX)"
+                title="Impor CV (PDF / DOCX)"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
+              >
+                <FileUp className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                <span className="hidden lg:inline">Impor CV</span>
+              </button>
+
               {/* Toggle & Reorder Sections Menu */}
               <div className="relative">
                 <button
                   type="button"
+                  aria-label={`Seksi (${visibleCount}/${CV_SECTION_KEYS.length})`}
                   aria-expanded={openMenu === "sections"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "sections" ? null : "sections")}
@@ -700,7 +735,11 @@ export function DocsHeaderBar({
                 >
                   <LayoutList className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                   <span>
-                    Seksi ({visibleCount}/{CV_SECTION_KEYS.length})
+                    Seksi
+                    <span className="hidden lg:inline">
+                      {" "}
+                      ({visibleCount}/{CV_SECTION_KEYS.length})
+                    </span>
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                 </button>
@@ -898,6 +937,7 @@ export function DocsHeaderBar({
         onRedo={onRedo}
         onRequestExportJson={() => openExportDialog("json")}
         onTriggerImportJson={() => fileInputRef.current?.click()}
+        onOpenImportCvModal={onOpenImportCvModal}
       />
 
       <ExportFilenameDialog

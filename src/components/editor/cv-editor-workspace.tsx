@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CvPreview } from "@/components/preview";
+import type { ImportCvFileType } from "@/lib/ai-import";
 import { evaluateAtsScore, extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
 import { getSampleCvById } from "@/lib/cv-fixtures";
 import { hasMeaningfulCvContent, type CvDocument } from "@/lib/cv-schema";
@@ -9,6 +10,7 @@ import { parseCvJsonBackup, useCvStore } from "@/store/cv-store";
 import { AiRewriteDrawer } from "./ai-rewrite-drawer";
 import { AtsDrawer } from "./ats-drawer";
 import { ConfirmDialog } from "./confirm-dialog";
+import { CvImportModal } from "./cv-import-modal";
 import { DocsHeaderBar } from "./docs-header-bar";
 import { ErrorToast, type ErrorToastItem } from "./error-toast";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
@@ -25,7 +27,7 @@ export interface CvEditorWorkspaceProps {
 type PendingConfirmation =
   | { type: "reset" }
   | { type: "sample"; sampleId: string; sampleTitle: string }
-  | { type: "import"; doc: CvDocument }
+  | { type: "import"; doc: CvDocument; sourceLabel: string }
   | null;
 
 /**
@@ -58,6 +60,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const toastCounterRef = useRef(0);
   const [pageCount, setPageCount] = useState(1);
   const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [atsDrawerOpen, setAtsDrawerOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation>(null);
@@ -65,7 +68,9 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
 
   const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI === "true";
 
-  const hasActiveModal = Boolean(previewSampleId || atsDrawerOpen || aiTarget || pendingConfirm);
+  const hasActiveModal = Boolean(
+    previewSampleId || importModalOpen || atsDrawerOpen || aiTarget || pendingConfirm
+  );
 
   const zoom = useCanvasZoom(stageRef, {
     paddingPx: 32,
@@ -180,13 +185,33 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
       }
 
       if (hasMeaningfulCvContent(cvDoc)) {
-        setPendingConfirm({ type: "import", doc: parsed.data });
+        setPendingConfirm({
+          type: "import",
+          doc: parsed.data,
+          sourceLabel: "file cadangan JSON",
+        });
         return;
       }
 
       applyImportedDocument(parsed.data);
     },
     [cvDoc, applyImportedDocument, showErrorToast]
+  );
+
+  const handleRequestApplyImportedCv = useCallback(
+    (doc: CvDocument, fileType: ImportCvFileType) => {
+      setImportModalOpen(false);
+      if (hasMeaningfulCvContent(cvDoc)) {
+        setPendingConfirm({
+          type: "import",
+          doc,
+          sourceLabel: fileType === "pdf" ? "file CV PDF" : "file CV DOCX",
+        });
+        return;
+      }
+      applyImportedDocument(doc);
+    },
+    [cvDoc, applyImportedDocument]
   );
 
   const handleConfirmPendingAction = useCallback(() => {
@@ -284,8 +309,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     }
     return {
       title: "Timpa lembar CV dengan file impor?",
-      description:
-        "Isi lembar CV saat ini akan diganti dengan data dari file cadangan JSON. Anda tetap dapat mengembalikan isi sebelumnya lewat Urungkan (Ctrl+Z).",
+      description: `Isi lembar CV saat ini akan diganti dengan data dari ${pendingConfirm.sourceLabel}. Anda tetap dapat mengembalikan isi sebelumnya lewat Urungkan (Ctrl+Z).`,
       confirmLabel: "Ya, Impor CV",
       variant: "primary" as const,
     };
@@ -321,6 +345,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         onOpenAtsDrawer={() => setAtsDrawerOpen(true)}
         onExportJson={exportDocumentJson}
         onImportJsonContent={handleImportJsonContent}
+        onOpenImportCvModal={() => setImportModalOpen(true)}
         onError={showErrorToast}
         onFocusFullName={focusFullNameField}
       />
@@ -371,6 +396,14 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         onSelectSample={setPreviewSampleId}
         onApplySample={handleRequestApplySample}
         onClose={() => setPreviewSampleId(null)}
+      />
+
+      <CvImportModal
+        open={importModalOpen}
+        hasExistingContent={hasMeaningfulCvContent(cvDoc)}
+        jobDescription={jobDescription}
+        onApplyDocument={handleRequestApplyImportedCv}
+        onClose={() => setImportModalOpen(false)}
       />
 
       <AtsDrawer

@@ -6,6 +6,7 @@ import {
   ArrowUp,
   FileDown,
   FileText,
+  FileUp,
   Maximize2,
   Minus,
   Plus,
@@ -60,6 +61,7 @@ export interface MobileNavDrawerProps {
   onRedo: () => void;
   onRequestExportJson: () => void;
   onTriggerImportJson: () => void;
+  onOpenImportCvModal: () => void;
 }
 
 /**
@@ -84,6 +86,7 @@ export function MobileNavDrawer({
   onRedo,
   onRequestExportJson,
   onTriggerImportJson,
+  onOpenImportCvModal,
 }: MobileNavDrawerProps) {
   const panelRef = useRef<HTMLElement>(null);
 
@@ -264,6 +267,17 @@ export function MobileNavDrawer({
               File
             </p>
             <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenImportCvModal();
+                }}
+                className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-tertiary/30 bg-tertiary/10 px-2.5 text-[12.5px] font-semibold text-tertiary hover:bg-tertiary/15"
+              >
+                <FileUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Impor CV (PDF / DOCX)</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {

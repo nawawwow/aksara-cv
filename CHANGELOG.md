@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **AI-Powered PDF & DOCX CV Import (`CvImportModal` & `POST /api/ai/import-cv`):** Added direct **Impor CV** triggers in the Tier 2 desktop toolbar (icon-only at `md` tablet width to preserve single-row alignment, labeled at `lg+`), desktop `File` menu, and `MobileNavDrawer` (`44px` touch target) opening an accessible drag-and-drop modal (`useDialogA11y`, `4 MB` limit for Vercel Serverless compatibility). PDFs are parsed natively via multimodal `gemini-4-hydrogen` `inlineData` (supporting 1-column, 2-column Canva, and scanned PDFs) and DOCX files are extracted server-side via `mammoth` into a validated Pure Harvard `CvDocument` with auto-detected `ID`/`EN` locale, live deterministic `Estimasi Skor ATS` preview, automatic hiding of empty optional sections, `ConfirmDialog` overwrite guard, and 1-step Undo (`Ctrl+Z`).
+
 ## [1.6.1] - 2026-12-01
 
 ### Changed
