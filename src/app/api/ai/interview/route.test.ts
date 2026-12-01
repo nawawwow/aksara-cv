@@ -45,7 +45,7 @@ describe("POST /api/ai/interview", () => {
     expect(body.error).toMatch(/GEMINI_API_KEY/i);
   });
 
-  it("returns a single structured interview question on start/chat using gemini-4-hydrogen by default", async () => {
+  it("returns structured multi-bubble consultant reply on start/chat using gemini-4-hydrogen by default", async () => {
     process.env.GEMINI_API_KEY = "test-server-key";
 
     const fetchMock = vi.fn().mockResolvedValue(
@@ -57,8 +57,14 @@ describe("POST /api/ai/interview", () => {
                 parts: [
                   {
                     text: JSON.stringify({
-                      reply:
-                        "Halo! Boleh sebutkan nama lengkap Anda dan posisi pekerjaan yang sedang Anda incar?",
+                      bubbles: [
+                        "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu pelan-pelan.",
+                        "Biar lebih akrab, nama lengkap kamu siapa?",
+                        " ",
+                        "Extra keempat yang harus terpotong oleh cap maksimal 3 bubble.",
+                        "Extra kelima.",
+                      ],
+                      intent: "rapport",
                       stage: "profile",
                       readyToFinalize: false,
                     }),
@@ -80,13 +86,16 @@ describe("POST /api/ai/interview", () => {
         action: "start",
         currentDocument: createEmptyCvDraft(),
         messages: [],
+        currentTopicProbeCount: 1,
       }),
     });
 
     const response = await POST(request);
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
+      bubbles: string[];
       reply: string;
+      intent: string;
       stage: string;
       stageIndex: number;
       stageLabel: string;
@@ -96,18 +105,32 @@ describe("POST /api/ai/interview", () => {
     expect(body.stage).toBe("profile");
     expect(body.stageIndex).toBe(1);
     expect(body.stageLabel).toBe("Profil & Target Peran");
+    expect(body.intent).toBe("rapport");
     expect(body.readyToFinalize).toBe(false);
+    expect(body.bubbles).toHaveLength(3);
+    expect(body.bubbles[1]).toContain("nama lengkap");
     expect(body.reply).toContain("nama lengkap");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-4-hydrogen:generateContent");
     const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
       generationConfig?: {
         temperature?: number;
         thinkingConfig?: { thinkingLevel?: string; thinkingBudget?: number };
+        responseSchema?: { required?: string[] };
       };
     };
+    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain(
+      "<current_topic_probe_count>1</current_topic_probe_count>"
+    );
     expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
     expect(sentPayload.generationConfig?.temperature).toBeUndefined();
+    expect(sentPayload.generationConfig?.responseSchema?.required).toEqual([
+      "bubbles",
+      "intent",
+      "stage",
+      "readyToFinalize",
+    ]);
   });
 
   it("adapts thinkingConfig for Gemini 3.5 Flash-Lite and legacy Gemini 2.5 Flash overrides", async () => {
@@ -123,7 +146,8 @@ describe("POST /api/ai/interview", () => {
                   parts: [
                     {
                       text: JSON.stringify({
-                        reply: "Boleh sebutkan nama lengkap Anda?",
+                        bubbles: ["Halo! Nama lengkap kamu siapa?"],
+                        intent: "collect_fact",
                         stage: "profile",
                         readyToFinalize: false,
                       }),
@@ -329,7 +353,7 @@ describe("POST /api/ai/interview", () => {
     const hugeReq = new Request("http://localhost:3000/api/ai/interview", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.4" },
-      body: "a".repeat(70_000),
+      body: "a".repeat(135_000),
     });
     const hugeRes = await POST(hugeReq);
     expect(hugeRes.status).toBe(413);
@@ -354,10 +378,10 @@ describe("POST /api/ai/interview", () => {
     const failRes = await POST(failReq);
     expect(failRes.status).toBe(502);
 
-    // Exhaust remaining 29 requests on the same IP, then verify 31st is HTTP 429
+    // Exhaust remaining 59 requests on the same IP, then verify 61st is HTTP 429
     let lastStatus = 0;
     let retryAfter: string | null = null;
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 60; i += 1) {
       const req = new Request("http://localhost:3000/api/ai/interview", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.5" },

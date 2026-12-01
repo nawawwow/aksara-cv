@@ -15,7 +15,21 @@ import {
   type CvProject,
 } from "./cv-schema";
 
-export const MAX_INTERVIEW_MESSAGES = 24;
+export const MAX_INTERVIEW_MESSAGES = 60;
+export const MAX_BUBBLES_PER_TURN = 3;
+export const MAX_PROBES_PER_TOPIC = 2;
+
+export const INTERVIEW_TURN_INTENTS = [
+  "rapport",
+  "collect_fact",
+  "probe_deeper",
+  "transition",
+  "wrap_up",
+] as const;
+
+export type InterviewTurnIntent = (typeof INTERVIEW_TURN_INTENTS)[number];
+
+export const interviewTurnIntentSchema = z.enum(INTERVIEW_TURN_INTENTS);
 
 export const INTERVIEW_STAGE_KEYS = [
   "profile",
@@ -56,9 +70,25 @@ export const interviewMessageSchema = z.object({
     .trim()
     .min(1, "Isi pesan tidak boleh kosong.")
     .max(1500, "Pesan maksimal 1500 karakter."),
+  bubbles: z.array(z.string().trim().min(1).max(400)).min(1).max(MAX_BUBBLES_PER_TURN).optional(),
 });
 
 export type InterviewMessage = z.infer<typeof interviewMessageSchema>;
+
+/**
+ * Returns the individual chat bubbles for a message, falling back cleanly to [message.content]
+ * for user messages or legacy single-bubble assistant sessions.
+ */
+export function getMessageBubbles(message: InterviewMessage): string[] {
+  if (
+    message.role === "assistant" &&
+    Array.isArray(message.bubbles) &&
+    message.bubbles.length > 0
+  ) {
+    return message.bubbles;
+  }
+  return [message.content];
+}
 
 export const interviewRequestSchema = z.object({
   action: z.enum(["start", "chat", "finalize"]),
@@ -72,12 +102,15 @@ export const interviewRequestSchema = z.object({
     )
     .default([]),
   skipCurrentTopic: z.boolean().optional().default(false),
+  currentTopicProbeCount: z.number().int().min(0).max(10).optional().default(0),
 });
 
 export type InterviewRequest = z.infer<typeof interviewRequestSchema>;
 
 export const interviewTurnResponseSchema = z.object({
-  reply: z.string().trim().min(2).max(1200),
+  bubbles: z.array(z.string().trim().min(1).max(400)).min(1).max(MAX_BUBBLES_PER_TURN),
+  reply: z.string().trim().min(1).max(1400),
+  intent: interviewTurnIntentSchema,
   stage: interviewStageKeySchema,
   stageIndex: z.number().int().min(1).max(INTERVIEW_STAGES.length),
   stageLabel: z.string().trim().min(1).max(80),

@@ -3,7 +3,10 @@ import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "./cv-fixtures";
 import {
   buildCvContextSummary,
   escapeXmlTagContent,
+  getMessageBubbles,
   interviewRequestSchema,
+  interviewTurnResponseSchema,
+  MAX_INTERVIEW_MESSAGES,
   mergeInterviewPatchIntoCv,
   summarizeInterviewPatch,
   type InterviewDraftPatch,
@@ -150,8 +153,52 @@ describe("ai-interview domain helpers", () => {
     expect(merged.hiddenSections).not.toContain("projects");
   });
 
-  it("rejects interview requests exceeding the 24-message turn cap", () => {
-    const tooMany = Array.from({ length: 25 }, (_, i) => ({
+  it("validates multi-bubble turn responses, probe counts, and rejects requests exceeding the 60-message cap", () => {
+    const turnParsed = interviewTurnResponseSchema.safeParse({
+      bubbles: [
+        "Wah, menarik banget tuh pengalamanmu di PT Langit Digital.",
+        "Di proyek pembayaran itu, bagian mana yang paling banyak langsung kamu pegang sendiri?",
+      ],
+      reply:
+        "Wah, menarik banget tuh pengalamanmu di PT Langit Digital.\n\nDi proyek pembayaran itu, bagian mana yang paling banyak langsung kamu pegang sendiri?",
+      intent: "probe_deeper",
+      stage: "experiences",
+      stageIndex: 2,
+      stageLabel: "Pengalaman Kerja",
+      readyToFinalize: false,
+    });
+    expect(turnParsed.success).toBe(true);
+
+    expect(
+      getMessageBubbles({
+        role: "assistant",
+        content: "Halo!\n\nNama lengkap kamu siapa?",
+        bubbles: ["Halo!", "Nama lengkap kamu siapa?"],
+      })
+    ).toEqual(["Halo!", "Nama lengkap kamu siapa?"]);
+
+    expect(
+      getMessageBubbles({
+        role: "assistant",
+        content: "Sesi lama satu bubble.",
+      })
+    ).toEqual(["Sesi lama satu bubble."]);
+
+    const validReq = interviewRequestSchema.safeParse({
+      action: "chat",
+      currentDocument: createEmptyCvDraft(),
+      messages: [
+        { role: "assistant", content: "Halo!", bubbles: ["Halo!", "Nama kamu siapa?"] },
+        { role: "user", content: "Bagas" },
+      ],
+      currentTopicProbeCount: 1,
+    });
+    expect(validReq.success).toBe(true);
+    if (validReq.success) {
+      expect(validReq.data.currentTopicProbeCount).toBe(1);
+    }
+
+    const tooMany = Array.from({ length: MAX_INTERVIEW_MESSAGES + 1 }, (_, i) => ({
       role: i % 2 === 0 ? ("assistant" as const) : ("user" as const),
       content: `Pesan ke-${i + 1}`,
     }));
