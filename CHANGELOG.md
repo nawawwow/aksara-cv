@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
 ### Added
 
 - **Direct Vector PDF Download (`POST /api/export/pdf`):** Clicking _Unduh PDF_ now generates and downloads an ATS-compliant, selectable-text Pure Harvard A4 `.pdf` directly (with embedded `Source Serif 4` fonts, clickable contact links, and custom filename support) without opening the browser's Print dialog.
@@ -62,3 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Configured strict security headers (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and production `Strict-Transport-Security`) while disabling `X-Powered-By`.
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
+
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/nawawwow/aksara-cv/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/nawawwow/aksara-cv/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/nawawwow/aksara-cv/releases/tag/v1.0.0
