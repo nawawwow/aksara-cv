@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
 ### Added
 
 - **Gemini 3.8 Flash Voice TTS & Token-Saving Hard-Disconnect Mute on `/wawancara` (`POST /api/ai/tts`, `useInterviewTts`, `AiInterviewStudio`):** Added synchronized per-bubble Indonesian voice narration powered by `gemini-3.8-flash-tts` via the Gemini Interactions API (`store: false`, studio voice `Sulafat`, overridable via `AI_TTS_MODEL_NAME` / `AI_TTS_VOICE`, per-IP sliding-window rate limiting, and strict `media-src 'self' blob:` CSP) with fast-start parallel per-turn prefetching (starts Bubble 1 immediately while Bubbles 2–3 synthesize in parallel for near-zero inter-bubble delay, unlocking and auto-focusing the composer on the final bubble) and a single minimalist header Mute toggle (`localStorage`-persisted) that hard-disconnects the TTS service via a shared `AbortController` (zero TTS token spend when muted).
@@ -104,7 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/nawawwow/aksara-cv/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nawawwow/aksara-cv/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nawawwow/aksara-cv/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nawawwow/aksara-cv/compare/v1.2.1...v1.3.0
