@@ -5,6 +5,7 @@ export { DocsHeaderBar, type DocsHeaderBarProps } from "./docs-header-bar";
 export { ErrorToast, type ErrorToastItem, type ErrorToastProps } from "./error-toast";
 export { ExportFilenameDialog, type ExportFilenameDialogProps } from "./export-filename-dialog";
 export { HarvardInlineSheet, type HarvardInlineSheetProps } from "./harvard-inline-sheet";
+export { InterviewFab } from "./interview-fab";
 export {
   InlineAutoWidthInput,
   InlineText,

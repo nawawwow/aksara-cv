@@ -6,6 +6,9 @@ import {
   ArrowUp,
   FileDown,
   FileText,
+  Maximize2,
+  Minus,
+  Plus,
   Redo2,
   RotateCcw,
   Sparkles,
@@ -24,7 +27,20 @@ import {
   type CvLocale,
   type CvSectionKey,
 } from "@/lib/cv-schema";
+import type { ZoomMode } from "./use-canvas-zoom";
 import { useDialogA11y } from "./use-dialog-a11y";
+
+export interface EditorZoomControlState {
+  mode: ZoomMode;
+  fitZoom: number;
+  zoomPercent: number;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onSelectPreset: (zoom: number) => void;
+  onSelectFit: () => void;
+}
 
 export interface MobileNavDrawerProps {
   open: boolean;
@@ -32,6 +48,7 @@ export interface MobileNavDrawerProps {
   pageCount: number;
   canUndo: boolean;
   canRedo: boolean;
+  zoom: EditorZoomControlState;
   onClose: () => void;
   onPreviewSample: (sampleId: string) => void;
   onResetBlank: () => void;
@@ -55,6 +72,7 @@ export function MobileNavDrawer({
   pageCount,
   canUndo,
   canRedo,
+  zoom,
   onClose,
   onPreviewSample,
   onResetBlank,
@@ -188,6 +206,57 @@ export function MobileNavDrawer({
               <span>Ulangi</span>
             </button>
           </div>
+
+          {/* Mobile A4 Canvas Zoom Controls */}
+          <section aria-label="Zoom lembar A4 mobile">
+            <p className="mb-2 text-[11px] font-semibold tracking-wider text-secondary uppercase">
+              Zoom Lembar A4
+            </p>
+            <div
+              role="group"
+              aria-label="Kontrol zoom lembar A4 mobile"
+              className="flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                onClick={zoom.onZoomOut}
+                disabled={!zoom.canZoomOut}
+                aria-label="Perkecil zoom"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-outline bg-surface text-primary hover:bg-neutral disabled:opacity-35"
+              >
+                <Minus className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span
+                data-testid="mobile-zoom-percent-label"
+                className="tabular-metric flex h-11 flex-1 items-center justify-center rounded-sm border border-outline bg-neutral font-mono text-[12.5px] font-semibold text-primary"
+              >
+                {zoom.zoomPercent}%
+              </span>
+              <button
+                type="button"
+                onClick={zoom.onZoomIn}
+                disabled={!zoom.canZoomIn}
+                aria-label="Perbesar zoom"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-outline bg-surface text-primary hover:bg-neutral disabled:opacity-35"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={zoom.onSelectFit}
+                aria-pressed={zoom.mode === "fit"}
+                aria-label="Pas Layar"
+                className={`inline-flex h-11 shrink-0 items-center gap-1 rounded-sm border px-3 text-[12px] font-semibold transition-colors ${
+                  zoom.mode === "fit"
+                    ? "border-tertiary/40 bg-tertiary/10 text-tertiary"
+                    : "border-outline bg-surface text-primary hover:bg-neutral"
+                }`}
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Pas</span>
+              </button>
+            </div>
+          </section>
 
           {/* File Actions Section */}
           <section aria-label="Menu file CV mobile">

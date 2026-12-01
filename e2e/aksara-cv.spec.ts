@@ -185,10 +185,22 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(page.locator("#aksara-a4-editor-sheet")).toHaveAttribute("data-page-count", "2");
     await expect(page.getByTestId("a4-page-count-badge")).toHaveText("2 Hal. A4");
 
-    // Zoom in and verify pagination stays invariant at 2 pages
-    await page.getByRole("button", { name: /Perbesar zoom/i }).click();
-    await expect(page.locator("#aksara-a4-editor-sheet")).toHaveAttribute("data-page-count", "2");
-    await page.getByRole("button", { name: /^Pas Layar$/i }).click();
+    // Zoom in via Tier 2 dropdown (desktop) or MobileNavDrawer (mobile) and verify pagination stays invariant at 2 pages
+    const desktopZoomBtn = page.getByTestId("zoom-percent-button");
+    if (await desktopZoomBtn.isVisible()) {
+      await desktopZoomBtn.click();
+      const zoomMenu = page.getByRole("menu", { name: /Pilih tingkat zoom/i });
+      await zoomMenu.getByRole("button", { name: /Perbesar zoom/i }).click();
+      await expect(page.locator("#aksara-a4-editor-sheet")).toHaveAttribute("data-page-count", "2");
+      await zoomMenu.getByRole("menuitem", { name: /Pas Layar/i }).click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: /Perbesar zoom/i }).click();
+      await expect(page.locator("#aksara-a4-editor-sheet")).toHaveAttribute("data-page-count", "2");
+      await drawer.getByRole("button", { name: /^Pas Layar$/i }).click();
+      await drawer.getByRole("button", { name: /Tutup menu editor/i }).click();
+    }
 
     // Destructive "Kosongkan Lembar Ini" via File menu / mobile drawer is guarded by ConfirmDialog
     const desktopFileBtn = page.getByRole("button", { name: /^File$/i });
@@ -392,6 +404,112 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
       expect(mobileBox).not.toBeNull();
       expect(mobileBox!.height).toBeLessThanOrEqual(64);
     }
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasOverflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test("navigates via bottom-right Wawancara AI FAB to distraction-free /wawancara, interviews step-by-step, applies non-destructive patch with Undo", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    let callIndex = 0;
+    await page.route("**/api/ai/interview", async (route) => {
+      const reqBody = route.request().postDataJSON() as { action?: string };
+      callIndex += 1;
+
+      if (reqBody.action === "finalize") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            summaryMessage: "Profil CV Anda sudah tersusun rapi dari hasil wawancara.",
+            highlights: ["Identitas: Citra Anggraini", "Keahlian inti: TypeScript, Next.js"],
+            patch: {
+              fullName: "Citra Anggraini",
+              headline: "Frontend Engineer · Next.js & TypeScript",
+              skills: ["TypeScript", "Next.js", "Playwright"],
+            },
+          }),
+        });
+        return;
+      }
+
+      if (callIndex === 1) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            reply: "Halo! Siapa nama lengkap Anda dan posisi target yang ingin dilamar?",
+            stage: "profile",
+            stageIndex: 1,
+            stageLabel: "Profil & Target Peran",
+            readyToFinalize: false,
+          }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          reply: "Bagus sekali, Citra! Keahlian teknis utama apa yang paling Anda kuasai?",
+          stage: "skills_certs",
+          stageIndex: 6,
+          stageLabel: "Keahlian & Sertifikasi",
+          readyToFinalize: true,
+        }),
+      });
+    });
+
+    await page.goto("/");
+
+    // Click bottom-right Wawancara AI FAB
+    const fab = page.getByRole("link", { name: /Mulai Wawancara AI/i });
+    await expect(fab).toBeVisible();
+    await fab.click();
+
+    await expect(page).toHaveURL(/\/wawancara$/);
+    await expect(page.getByRole("link", { name: /Kembali/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Unduh PDF/i })).toBeHidden();
+    await expect(page.getByText(/Siapa nama lengkap Anda dan posisi target/i)).toBeVisible();
+
+    const replyBox = page.getByLabel("Balas pertanyaan wawancara AI");
+    await replyBox.fill("Saya Citra Anggraini, melamar Frontend Engineer.");
+    await page.getByRole("button", { name: "Kirim jawaban" }).click();
+
+    await expect(
+      page.getByText(/Keahlian teknis utama apa yang paling Anda kuasai/i)
+    ).toBeVisible();
+    await expect(page.getByTestId("interview-stage-indicator")).toContainText("Tahap 6/6");
+
+    // Finalize and apply to CV
+    await page.getByRole("button", { name: /Selesai & Susun CV/i }).click();
+    await expect(page.getByRole("heading", { name: /Draf CV Siap Diterapkan/i })).toBeVisible();
+    await page.getByRole("button", { name: /Terapkan ke Lembar CV/i }).click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByLabel("Nama Lengkap")).toHaveValue("Citra Anggraini");
+
+    // Undo reverts the AI interview application in 1 step
+    const desktopUndo = page.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i });
+    if (await desktopUndo.isVisible()) {
+      await desktopUndo.click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: "Urungkan perubahan" }).click();
+      await drawer.getByRole("button", { name: /Tutup menu editor/i }).click();
+    }
+    await expect(page.getByLabel("Nama Lengkap")).toHaveValue("");
 
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth

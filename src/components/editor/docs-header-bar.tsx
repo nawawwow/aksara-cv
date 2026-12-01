@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronUp,
   Download,
@@ -13,7 +14,10 @@ import {
   FolderOpen,
   Gauge,
   LayoutList,
+  Maximize2,
   Menu,
+  Minus,
+  Plus,
   Redo2,
   RotateCcw,
   Sparkles,
@@ -40,9 +44,10 @@ import {
   type ExportFileFormat,
 } from "@/lib/export-pdf";
 import { ExportFilenameDialog } from "./export-filename-dialog";
-import { MobileNavDrawer } from "./mobile-nav-drawer";
+import { MobileNavDrawer, type EditorZoomControlState } from "./mobile-nav-drawer";
+import { ZOOM_PRESETS } from "./use-canvas-zoom";
 
-type OpenMenu = "file" | "samples" | "sections" | "export" | null;
+type OpenMenu = "file" | "samples" | "sections" | "zoom" | "export" | null;
 
 const HEADER_MINIMIZED_STORAGE_KEY = "aksara-cv:header-minimized";
 const headerMinimizedListeners = new Set<() => void>();
@@ -99,6 +104,7 @@ export interface DocsHeaderBarProps {
   pageCount: number;
   canUndo: boolean;
   canRedo: boolean;
+  zoom: EditorZoomControlState;
   onPreviewSample: (sampleId: string) => void;
   onRequestResetBlank: () => void;
   onUpdateDocument: (patch: Partial<CvDocument>) => void;
@@ -123,6 +129,7 @@ export function DocsHeaderBar({
   pageCount,
   canUndo,
   canRedo,
+  zoom,
   onPreviewSample,
   onRequestResetBlank,
   onUpdateDocument,
@@ -448,6 +455,109 @@ export function DocsHeaderBar({
 
               <span className="mx-0.5 h-4 w-px bg-outline" aria-hidden="true" />
 
+              {/* Google Docs-style Compact Zoom Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  data-testid="zoom-percent-button"
+                  aria-expanded={openMenu === "zoom"}
+                  aria-haspopup="menu"
+                  aria-label={`Tingkat zoom saat ini ${zoom.zoomPercent}%`}
+                  title="Zoom lembar A4 (Ctrl +, Ctrl -, Ctrl 0)"
+                  onClick={() => setOpenMenu(openMenu === "zoom" ? null : "zoom")}
+                  className="tabular-metric inline-flex min-h-[36px] min-w-[68px] items-center justify-center gap-1 rounded-sm border border-transparent px-2 font-mono text-[12px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface"
+                >
+                  <span>{zoom.zoomPercent}%</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+                </button>
+
+                {openMenu === "zoom" ? (
+                  <div
+                    role="menu"
+                    aria-label="Pilih tingkat zoom"
+                    className="absolute top-full left-0 z-50 mt-1 w-48 rounded-md border border-outline bg-surface p-1.5 shadow-lg"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-1 rounded-sm border border-outline bg-neutral/70 p-0.5">
+                      <button
+                        type="button"
+                        onClick={zoom.onZoomOut}
+                        disabled={!zoom.canZoomOut}
+                        aria-label="Perkecil zoom"
+                        title="Perkecil (Ctrl -)"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-primary transition-colors hover:bg-surface disabled:opacity-35"
+                      >
+                        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <span className="tabular-metric font-mono text-[12px] font-semibold text-primary">
+                        {zoom.zoomPercent}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={zoom.onZoomIn}
+                        disabled={!zoom.canZoomIn}
+                        aria-label="Perbesar zoom"
+                        title="Perbesar (Ctrl +)"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-sm text-primary transition-colors hover:bg-surface disabled:opacity-35"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        zoom.onSelectFit();
+                        setOpenMenu(null);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-[12.5px] ${
+                        zoom.mode === "fit"
+                          ? "bg-surface-subtle font-semibold text-primary"
+                          : "text-secondary hover:bg-neutral hover:text-primary"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                        <span>Pas Layar ({Math.round(zoom.fitZoom * 100)}%)</span>
+                      </span>
+                      {zoom.mode === "fit" ? (
+                        <Check className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                      ) : null}
+                    </button>
+
+                    <div className="my-1 border-t border-outline" />
+
+                    {ZOOM_PRESETS.map((preset) => {
+                      const pct = Math.round(preset * 100);
+                      const isSelected = zoom.mode === "manual" && zoom.zoomPercent === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            zoom.onSelectPreset(preset);
+                            setOpenMenu(null);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left font-mono text-[12.5px] ${
+                            isSelected
+                              ? "bg-surface-subtle font-semibold text-primary"
+                              : "text-secondary hover:bg-neutral hover:text-primary"
+                          }`}
+                        >
+                          <span>{pct}%</span>
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
+              <span className="mx-0.5 h-4 w-px bg-outline" aria-hidden="true" />
+
               {/* Compact File Menu (JSON Backup & Reset) */}
               <div className="relative">
                 <button
@@ -769,6 +879,7 @@ export function DocsHeaderBar({
         pageCount={pageCount}
         canUndo={canUndo}
         canRedo={canRedo}
+        zoom={zoom}
         onClose={() => setMobileMenuOpen(false)}
         onPreviewSample={onPreviewSample}
         onResetBlank={onRequestResetBlank}

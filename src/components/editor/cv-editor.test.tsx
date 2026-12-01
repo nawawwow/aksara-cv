@@ -303,25 +303,40 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     expect(screen.getByRole("alert")).toHaveTextContent(/Isi nama lengkap Anda/i);
   });
 
-  it("controls actual-fit A4 zoom via floating ZoomControls pill and presets", () => {
+  it("controls actual-fit A4 zoom via Tier 2 navbar dropdown, mobile drawer, and shows bottom-right Wawancara AI FAB", () => {
     render(<CvEditorWorkspace />);
+
+    // Bottom-right FAB links directly to distraction-free /wawancara page
+    const fab = screen.getByRole("link", { name: /Mulai Wawancara AI/i });
+    expect(fab).toHaveAttribute("href", "/wawancara");
 
     const viewport = screen.getByTestId("a4-zoom-viewport");
     const zoomBtn = screen.getByTestId("zoom-percent-button");
     expect(zoomBtn).toHaveTextContent("100%");
     expect(viewport).toHaveAttribute("data-zoom-percent", "100");
 
-    fireEvent.click(screen.getByRole("button", { name: /Perbesar zoom/i }));
+    // Open Google Docs-style Tier 2 zoom dropdown
+    fireEvent.click(zoomBtn);
+    const zoomMenu = screen.getByRole("menu", { name: /Pilih tingkat zoom/i });
+    fireEvent.click(within(zoomMenu).getByRole("button", { name: /Perbesar zoom/i }));
     expect(zoomBtn).toHaveTextContent("125%");
     expect(viewport).toHaveAttribute("data-zoom-percent", "125");
 
-    fireEvent.click(zoomBtn);
-    fireEvent.click(screen.getByRole("menuitem", { name: "75%" }));
+    fireEvent.click(within(zoomMenu).getByRole("menuitem", { name: "75%" }));
     expect(zoomBtn).toHaveTextContent("75%");
     expect(viewport).toHaveAttribute("data-zoom-percent", "75");
 
-    fireEvent.click(screen.getByRole("button", { name: /^Pas Layar$/i }));
+    fireEvent.click(zoomBtn);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Pas Layar/i }));
     expect(zoomBtn).toHaveTextContent("100%");
+
+    // Mobile drawer also exposes accessible zoom controls
+    fireEvent.click(screen.getByRole("button", { name: /Buka menu editor/i }));
+    const drawer = screen.getByRole("dialog", { name: /Menu editor mobile/i });
+    fireEvent.click(within(drawer).getByRole("button", { name: /Perbesar zoom/i }));
+    expect(within(drawer).getByTestId("mobile-zoom-percent-label")).toHaveTextContent("125%");
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Pas Layar$/i }));
+    expect(within(drawer).getByTestId("mobile-zoom-percent-label")).toHaveTextContent("100%");
   });
 
   it("opens the simplified mobile left drawer without multi-draft controls and exposes compact export menu", () => {
