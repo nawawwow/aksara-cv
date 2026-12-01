@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Gemini 3.8 Flash Voice TTS & Token-Saving Hard-Disconnect Mute on `/wawancara` (`POST /api/ai/tts`, `useInterviewTts`, `AiInterviewStudio`):** Added synchronized per-bubble Indonesian voice narration powered by `gemini-3.8-flash-tts` via the Gemini Interactions API (`store: false`, studio voice `Sulafat`, overridable via `AI_TTS_MODEL_NAME` / `AI_TTS_VOICE`, per-IP sliding-window rate limiting, and strict `media-src 'self' blob:` CSP). Each bubble waits for its WAV audio before revealing text and speaking in lockstep (unlocking and auto-focusing the composer as the final bubble speaks), while a single minimalist header Mute button (`localStorage`-persisted) hard-disconnects the TTS service—immediately aborting in-flight `/api/ai/tts` calls via `AbortController`, stopping active audio, revealing remaining text bubbles, and making zero TTS requests while muted.
+
 ## [1.5.0] - 2026-12-01
 
 ### Changed

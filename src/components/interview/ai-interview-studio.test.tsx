@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import { useCvStore } from "@/store/cv-store";
 import { AiInterviewStudio, clearInterviewSession } from "./ai-interview-studio";
+import { INTERVIEW_TTS_MUTED_STORAGE_KEY, resetTtsMutedPreference } from "./use-interview-tts";
 
 const pushMock = vi.fn();
 
@@ -12,11 +13,73 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+function setupAudioAndUrlMocks(options?: { autoEndMs?: number }) {
+  const autoEndMs = options?.autoEndMs ?? 5;
+  let blobSeq = 0;
+  const createdUrls: string[] = [];
+  const revokedUrls: string[] = [];
+  const playedUrls: string[] = [];
+
+  vi.stubGlobal("URL", {
+    ...URL,
+    createObjectURL: vi.fn(() => {
+      blobSeq += 1;
+      const url = `blob:mock-tts-${blobSeq}`;
+      createdUrls.push(url);
+      return url;
+    }),
+    revokeObjectURL: vi.fn((url: string) => {
+      revokedUrls.push(url);
+    }),
+  });
+
+  class MockAudio {
+    src = "";
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    private timer: ReturnType<typeof setTimeout> | null = null;
+
+    constructor(src: string) {
+      this.src = src;
+    }
+
+    play = vi.fn(() => {
+      playedUrls.push(this.src);
+      if (autoEndMs >= 0) {
+        this.timer = setTimeout(() => {
+          this.onended?.();
+        }, autoEndMs);
+      }
+      return Promise.resolve();
+    });
+
+    pause = vi.fn(() => {
+      if (this.timer) {
+        clearTimeout(this.timer);
+        this.timer = null;
+      }
+    });
+  }
+
+  vi.stubGlobal("Audio", MockAudio);
+  return { createdUrls, revokedUrls, playedUrls };
+}
+
+function makeMockWavResponse(): Response {
+  // Minimal 4-byte RIFF marker payload for jsdom Blob tests
+  return new Response(new Uint8Array([82, 73, 70, 70]), {
+    status: 200,
+    headers: { "Content-Type": "audio/wav" },
+  });
+}
+
 describe("AiInterviewStudio (/wawancara)", () => {
   beforeEach(() => {
     pushMock.mockReset();
     window.sessionStorage.clear();
+    window.localStorage.clear();
     clearInterviewSession();
+    resetTtsMutedPreference();
     useCvStore.setState({
       document: createEmptyCvDraft(),
       hasHydrated: true,
@@ -29,89 +92,92 @@ describe("AiInterviewStudio (/wawancara)", () => {
     vi.restoreAllMocks();
   });
 
-  it("conducts multi-bubble step-by-step chat with staggered reveal, adaptive probing chip, auto-focus, non-destructive Undo-able merge, and redirects to /", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            bubbles: [
-              "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.",
-              "Biar lebih akrab, nama lengkap kamu siapa?",
-            ],
-            reply:
-              "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.\n\nBiar lebih akrab, nama lengkap kamu siapa?",
-            intent: "rapport",
-            stage: "profile",
-            stageIndex: 1,
-            stageLabel: "Profil & Target Peran",
-            readyToFinalize: false,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            bubbles: [
-              "Salam kenal, Sinta! Posisi Data Analyst itu lagi banyak dicari banget.",
-              "Boleh aku kulik sedikit—di proyek analisis terakhir, bagian apa yang paling banyak kamu pegang sendiri?",
-            ],
-            reply:
-              "Salam kenal, Sinta! Posisi Data Analyst itu lagi banyak dicari banget.\n\nBoleh aku kulik sedikit—di proyek analisis terakhir, bagian apa yang paling banyak kamu pegang sendiri?",
-            intent: "probe_deeper",
-            stage: "experiences",
-            stageIndex: 2,
-            stageLabel: "Pengalaman Kerja",
-            readyToFinalize: false,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            bubbles: [
-              "Oke santai, kita lanjut topik lain ya.",
-              "Latar belakang pendidikan terakhir kamu di mana?",
-            ],
-            reply:
-              "Oke santai, kita lanjut topik lain ya.\n\nLatar belakang pendidikan terakhir kamu di mana?",
-            intent: "transition",
-            stage: "educations",
-            stageIndex: 4,
-            stageLabel: "Pendidikan",
-            readyToFinalize: true,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            summaryMessage: "Profil CV Sinta sudah tersusun rapi dan siap diterapkan.",
-            highlights: ["Identitas Sinta Larasati", "Keahlian utama"],
-            patch: {
-              fullName: "Sinta Larasati",
-              headline: "Data Analyst · SQL & Tableau",
-              skills: ["SQL", "Tableau", "Excel"],
-            },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      );
+  it("conducts multi-bubble step-by-step chat with synchronized per-bubble TTS, adaptive probing chip, auto-focus, non-destructive Undo-able merge, and redirects to /", async () => {
+    const { playedUrls } = setupAudioAndUrlMocks({ autoEndMs: 5 });
+
+    const interviewResponses = [
+      {
+        bubbles: [
+          "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.",
+          "Biar lebih akrab, nama lengkap kamu siapa?",
+        ],
+        reply:
+          "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.\n\nBiar lebih akrab, nama lengkap kamu siapa?",
+        intent: "rapport",
+        stage: "profile",
+        stageIndex: 1,
+        stageLabel: "Profil & Target Peran",
+        readyToFinalize: false,
+      },
+      {
+        bubbles: [
+          "Salam kenal, Sinta! Posisi Data Analyst itu lagi banyak dicari banget.",
+          "Boleh aku kulik sedikit—di proyek analisis terakhir, bagian apa yang paling banyak kamu pegang sendiri?",
+        ],
+        reply:
+          "Salam kenal, Sinta! Posisi Data Analyst itu lagi banyak dicari banget.\n\nBoleh aku kulik sedikit—di proyek analisis terakhir, bagian apa yang paling banyak kamu pegang sendiri?",
+        intent: "probe_deeper",
+        stage: "experiences",
+        stageIndex: 2,
+        stageLabel: "Pengalaman Kerja",
+        readyToFinalize: false,
+      },
+      {
+        bubbles: [
+          "Oke santai, kita lanjut topik lain ya.",
+          "Latar belakang pendidikan terakhir kamu di mana?",
+        ],
+        reply:
+          "Oke santai, kita lanjut topik lain ya.\n\nLatar belakang pendidikan terakhir kamu di mana?",
+        intent: "transition",
+        stage: "educations",
+        stageIndex: 4,
+        stageLabel: "Pendidikan",
+        readyToFinalize: true,
+      },
+      {
+        summaryMessage: "Profil CV Sinta sudah tersusun rapi dan siap diterapkan.",
+        highlights: ["Identitas Sinta Larasati", "Keahlian utama"],
+        patch: {
+          fullName: "Sinta Larasati",
+          headline: "Data Analyst · SQL & Tableau",
+          skills: ["SQL", "Tableau", "Excel"],
+        },
+      },
+    ];
+
+    let interviewCallIdx = 0;
+    const ttsSpokenTexts: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/ai/tts") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { text?: string };
+        ttsSpokenTexts.push(body.text ?? "");
+        return makeMockWavResponse();
+      }
+      const payload = interviewResponses[interviewCallIdx++];
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AiInterviewStudio />);
 
-    // 1. Minimal header: sr-only page H1 + back link + stage indicator, zero editor toolbar clutter
+    // 1. Minimal header: sr-only page H1 + back link + stage indicator + unmuted TTS toggle, zero editor clutter
     expect(
       screen.getByRole("heading", { level: 1, name: /Wawancara AI Penyusun CV AksaraCV/i })
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Kembali/i })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("button", { name: /Unduh PDF/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("interview-tts-mute-button")).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    );
 
-    // Bubble 1 arrives first, then Bubble 2 finishes staggered reveal and focuses the input
+    // Synchronized TTS reveals Bubble 1 + plays WAV 1, then Bubble 2 + plays WAV 2 and focuses input
     await waitFor(
       () => {
         expect(screen.getByText(/Biar lebih akrab, nama lengkap kamu siapa/i)).toBeInTheDocument();
@@ -119,11 +185,16 @@ describe("AiInterviewStudio (/wawancara)", () => {
       { timeout: 3000 }
     );
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
+    expect(ttsSpokenTexts).toEqual([
+      "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.",
+      "Biar lebih akrab, nama lengkap kamu siapa?",
+    ]);
+    expect(playedUrls).toHaveLength(2);
     expect(screen.getByTestId("interview-stage-indicator")).toHaveTextContent(
       "Tahap 1/6 · Profil & Target Peran"
     );
 
-    // 2. Reply to first question (cursor should auto-focus composer after staggered reveal finishes)
+    // 2. Reply to first question (cursor should auto-focus composer on final bubble)
     const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
     await waitFor(() => {
       expect(input).toHaveFocus();
@@ -144,11 +215,9 @@ describe("AiInterviewStudio (/wawancara)", () => {
     expect(screen.getByTestId("interview-stage-indicator")).toHaveTextContent(
       "Tahap 2/6 · Pengalaman Kerja"
     );
-    // Focus automatically returns to chat composer after staggered multi-bubble reply completes
     await waitFor(() => {
       expect(input).toHaveFocus();
     });
-    // Cross-stage probe_deeper (profile -> experiences) must record probe count = 1 in session
     expect(
       JSON.parse(window.sessionStorage.getItem("aksara-cv:interview-session-v1") ?? "{}")
         .currentTopicProbeCount
@@ -169,8 +238,9 @@ describe("AiInterviewStudio (/wawancara)", () => {
     await waitFor(() => {
       expect(input).toHaveFocus();
     });
+    expect(ttsSpokenTexts).toHaveLength(6);
 
-    // 4. Finalize & view summary card (H2 heading, composer disabled & does not steal focus)
+    // 4. Finalize & view summary card (must NOT invoke /api/ai/tts)
     fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
     await waitFor(() => {
       expect(
@@ -178,8 +248,9 @@ describe("AiInterviewStudio (/wawancara)", () => {
       ).toBeInTheDocument();
     });
     expect(input).not.toHaveFocus();
+    expect(ttsSpokenTexts).toHaveLength(6);
 
-    // User can also choose Lanjut Edit di Chat, then re-finalize — here we test direct apply
+    // Apply to CV cleanly with 1-step Undo support
     fireEvent.click(screen.getByRole("button", { name: /Terapkan ke Lembar CV/i }));
 
     expect(useCvStore.getState().document.fullName).toBe("Sinta Larasati");
@@ -188,46 +259,147 @@ describe("AiInterviewStudio (/wawancara)", () => {
     expect(window.sessionStorage.getItem("aksara-cv:interview-session-v1")).toBeNull();
     expect(pushMock).toHaveBeenCalledWith("/");
 
-    // Undo restores previous document state cleanly in 1 step
     useCvStore.getState().undo();
     expect(useCvStore.getState().document.fullName).toBe("");
   });
 
-  it("persists multi-bubble conversation in sessionStorage across remount and shows honest Retry error when API returns 503", async () => {
-    useCvStore.setState({
-      document: structuredClone(SAMPLE_CV_DRAFTS[0]!),
-      hasHydrated: true,
-    });
+  it("hard-disconnects TTS on mute: aborts in-flight fetch, immediately reveals remaining bubbles, and makes zero /api/ai/tts calls on subsequent turns", async () => {
+    setupAudioAndUrlMocks({ autoEndMs: 5 });
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
+    let interviewCalls = 0;
+    let ttsCalls = 0;
+    let inFlightTtsSignal: AbortSignal | undefined;
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/ai/tts") {
+        ttsCalls += 1;
+        inFlightTtsSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          inFlightTtsSignal?.addEventListener("abort", () => {
+            const abortErr = new Error("Aborted");
+            abortErr.name = "AbortError";
+            reject(abortErr);
+          });
+        });
+      }
+
+      interviewCalls += 1;
+      if (interviewCalls === 1) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              bubbles: ["Halo santai!", "Nama panggilan kamu siapa?"],
+              reply: "Halo santai!\n\nNama panggilan kamu siapa?",
+              intent: "rapport",
+              stage: "profile",
+              stageIndex: 1,
+              stageLabel: "Profil & Target Peran",
+              readyToFinalize: false,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+
+      return Promise.resolve(
         new Response(
           JSON.stringify({
-            error:
-              "Layanan Wawancara AI sedang tidak tersedia karena konfigurasi GEMINI_API_KEY server belum aktif.",
-          }),
-          { status: 503, headers: { "Content-Type": "application/json" } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            bubbles: [
-              "Halo Raka! CV kamu udah rapi banget.",
-              "Bagian mana dari CV kamu yang ingin kita lengkapi hari ini?",
-            ],
-            reply:
-              "Halo Raka! CV kamu udah rapi banget.\n\nBagian mana dari CV kamu yang ingin kita lengkapi hari ini?",
-            intent: "rapport",
-            stage: "experiences",
-            stageIndex: 2,
-            stageLabel: "Pengalaman Kerja",
+            bubbles: ["Salam kenal, Bima!", "Sekarang lagi fokus ngelamar posisi apa?"],
+            reply: "Salam kenal, Bima!\n\nSekarang lagi fokus ngelamar posisi apa?",
+            intent: "collect_fact",
+            stage: "profile",
+            stageIndex: 1,
+            stageLabel: "Profil & Target Peran",
             readyToFinalize: false,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
       );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AiInterviewStudio />);
+
+    // Waiting for Bubble 1 TTS synthesis: typing indicator shows and 0 bubbles rendered yet
+    await waitFor(() => {
+      expect(ttsCalls).toBe(1);
+    });
+    expect(screen.getByTestId("ai-typing-indicator")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("assistant-bubble")).toHaveLength(0);
+
+    // Click Mute mid-turn: immediately aborts in-flight TTS, persists mute, reveals ALL bubbles
+    const muteBtn = screen.getByTestId("interview-tts-mute-button");
+    fireEvent.click(muteBtn);
+
+    expect(inFlightTtsSignal?.aborted).toBe(true);
+    expect(muteBtn).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem(INTERVIEW_TTS_MUTED_STORAGE_KEY)).toBe("true");
+    expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
+    expect(screen.getByText("Nama panggilan kamu siapa?")).toBeInTheDocument();
+    expect(ttsCalls).toBe(1);
+
+    // Send Turn 2 while muted: text reveals cleanly with ZERO new /api/ai/tts requests
+    const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
+    fireEvent.change(input, { target: { value: "Panggil saja Bima." } });
+    fireEvent.click(screen.getByRole("button", { name: "Kirim jawaban" }));
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/Sekarang lagi fokus ngelamar posisi apa/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+    expect(ttsCalls).toBe(1);
+
+    // Unmuting does not replay old bubbles
+    fireEvent.click(muteBtn);
+    expect(muteBtn).toHaveAttribute("aria-pressed", "false");
+    expect(ttsCalls).toBe(1);
+  });
+
+  it("persists multi-bubble conversation in sessionStorage across remount and shows honest Retry error when API returns 503", async () => {
+    setupAudioAndUrlMocks({ autoEndMs: 5 });
+    useCvStore.setState({
+      document: structuredClone(SAMPLE_CV_DRAFTS[0]!),
+      hasHydrated: true,
+    });
+
+    let interviewCalls = 0;
+    let ttsCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/ai/tts") {
+        ttsCalls += 1;
+        return makeMockWavResponse();
+      }
+      interviewCalls += 1;
+      if (interviewCalls === 1) {
+        return new Response(
+          JSON.stringify({
+            error:
+              "Layanan Wawancara AI sedang tidak tersedia karena konfigurasi GEMINI_API_KEY server belum aktif.",
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          bubbles: [
+            "Halo Raka! CV kamu udah rapi banget.",
+            "Bagian mana dari CV kamu yang ingin kita lengkapi hari ini?",
+          ],
+          reply:
+            "Halo Raka! CV kamu udah rapi banget.\n\nBagian mana dari CV kamu yang ingin kita lengkapi hari ini?",
+          intent: "rapport",
+          stage: "experiences",
+          stageIndex: 2,
+          stageLabel: "Pengalaman Kerja",
+          readyToFinalize: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const { unmount } = render(<AiInterviewStudio />);
@@ -235,8 +407,9 @@ describe("AiInterviewStudio (/wawancara)", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/GEMINI_API_KEY/i);
     });
+    expect(ttsCalls).toBe(0);
 
-    // Retry succeeds cleanly and reveals both bubbles
+    // Retry succeeds cleanly and reveals both bubbles via synchronized TTS
     fireEvent.click(screen.getByRole("button", { name: /Coba Lagi/i }));
     await waitFor(
       () => {
@@ -246,14 +419,16 @@ describe("AiInterviewStudio (/wawancara)", () => {
       },
       { timeout: 3000 }
     );
+    expect(ttsCalls).toBe(2);
 
-    // Remount restores all bubbles immediately without calling /api/ai/interview again
+    // Remount restores all bubbles immediately without re-calling /api/ai/interview or /api/ai/tts
     unmount();
     render(<AiInterviewStudio />);
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
     expect(
       screen.getByText(/Bagian mana dari CV kamu yang ingin kita lengkapi/i)
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(interviewCalls).toBe(2);
+    expect(ttsCalls).toBe(2);
   });
 });

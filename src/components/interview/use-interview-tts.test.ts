@@ -1,0 +1,139 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  INTERVIEW_TTS_MUTED_STORAGE_KEY,
+  resetTtsMutedPreference,
+  useInterviewTts,
+  writeTtsMutedPreference,
+} from "./use-interview-tts";
+
+describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetTtsMutedPreference();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("defaults to unmuted and fires zero /api/ai/tts requests when muted (token-saving disconnect)", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useInterviewTts());
+    expect(result.current.isMuted).toBe(false);
+
+    act(() => {
+      result.current.toggleMute();
+    });
+
+    expect(result.current.isMuted).toBe(true);
+    expect(window.localStorage.getItem(INTERVIEW_TTS_MUTED_STORAGE_KEY)).toBe("true");
+
+    const gen = result.current.beginSequence();
+    const audioRes = await result.current.fetchBubbleAudio("Halo! Nama kamu siapa?", gen);
+
+    expect(audioRes).toEqual({ status: "muted" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("immediately aborts in-flight /api/ai/tts fetch and stops active audio when muted mid-turn", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        capturedSignal?.addEventListener("abort", () => {
+          const abortErr = new Error("Aborted");
+          abortErr.name = "AbortError";
+          reject(abortErr);
+        });
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useInterviewTts());
+    const gen = result.current.beginSequence();
+    const pendingFetch = result.current.fetchBubbleAudio("Sedang diproses...", gen);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(capturedSignal?.aborted).toBe(false);
+
+    const onMutedSpy = vi.fn();
+    act(() => {
+      result.current.toggleMute(onMutedSpy);
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(onMutedSpy).toHaveBeenCalledTimes(1);
+    await expect(pendingFetch).resolves.toEqual({ status: "muted" });
+  });
+
+  it("plays fetched WAV blob and revokes object URL cleanly when ended or stopped", async () => {
+    const createUrlMock = vi.fn().mockReturnValue("blob:mock-wav-1");
+    const revokeUrlMock = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createUrlMock,
+      revokeObjectURL: revokeUrlMock,
+    });
+
+    const pauseMock = vi.fn();
+    let createdAudioInstance: { onended: (() => void) | null } | null = null;
+    const captureAudio = (instance: { onended: (() => void) | null }) => {
+      createdAudioInstance = instance;
+    };
+    class MockAudio {
+      src = "";
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(src: string) {
+        this.src = src;
+        captureAudio(this);
+      }
+      play = vi.fn().mockResolvedValue(undefined);
+      pause = pauseMock;
+    }
+    vi.stubGlobal("Audio", MockAudio);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(new Uint8Array([82, 73, 70, 70]), {
+          status: 200,
+          headers: { "Content-Type": "audio/wav" },
+        })
+      )
+    );
+
+    const { result } = renderHook(() => useInterviewTts());
+    const gen = result.current.beginSequence();
+    const fetched = await result.current.fetchBubbleAudio("Salam kenal, Bima!", gen);
+    expect(fetched).toEqual({ status: "ok", url: "blob:mock-wav-1" });
+
+    if (fetched.status !== "ok") throw new Error("Expected ok audio url");
+    let playOutcome: string | null = null;
+    let playPromise!: Promise<void>;
+    act(() => {
+      playPromise = result.current.playAudioUrl(fetched.url, gen).then((res) => {
+        playOutcome = res;
+      });
+    });
+
+    act(() => {
+      createdAudioInstance?.onended?.();
+    });
+    await playPromise;
+
+    expect(playOutcome).toBe("ended");
+    expect(revokeUrlMock).toHaveBeenCalledWith("blob:mock-wav-1");
+
+    // Restoring muted preference across hook remount
+    act(() => {
+      writeTtsMutedPreference(true);
+    });
+    const { result: remounted } = renderHook(() => useInterviewTts());
+    expect(remounted.current.isMuted).toBe(true);
+  });
+});
