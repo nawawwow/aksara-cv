@@ -175,6 +175,8 @@ export function AiInterviewStudio() {
   const isLoading = loadingMode !== null || isInitialStarting;
   const hasUserReply = session.messages.some((m) => m.role === "user");
   const reachedTurnLimit = session.messages.length >= MAX_INTERVIEW_MESSAGES;
+  const isComposerDisabled = isLoading || reachedTurnLimit || session.draftResult !== null;
+  const lastMessageRole = session.messages[session.messages.length - 1]?.role ?? null;
 
   // Ensure Zustand IndexedDB hydration completes before sending CV context to Gemini
   useEffect(() => {
@@ -198,6 +200,14 @@ export function AiInterviewStudio() {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [inputText]);
+
+  // Automatically return cursor focus to the chat composer whenever AI finishes responding
+  useEffect(() => {
+    if (isComposerDisabled || errorMessage || lastMessageRole !== "assistant") return;
+    const el = textareaRef.current;
+    if (!el || el.disabled) return;
+    el.focus({ preventScroll: true });
+  }, [isComposerDisabled, errorMessage, lastMessageRole, session.messages.length]);
 
   const requestTurn = useCallback(
     async (params: {
@@ -715,7 +725,7 @@ export function AiInterviewStudio() {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={isLoading || reachedTurnLimit || session.draftResult !== null}
+              disabled={isComposerDisabled}
               aria-label="Balas pertanyaan wawancara AI"
               placeholder={
                 session.draftResult
@@ -728,9 +738,7 @@ export function AiInterviewStudio() {
             />
             <button
               type="submit"
-              disabled={
-                !inputText.trim() || isLoading || reachedTurnLimit || session.draftResult !== null
-              }
+              disabled={!inputText.trim() || isComposerDisabled}
               aria-label="Kirim jawaban"
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-primary text-on-primary transition-colors hover:bg-tertiary focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-35"
             >
