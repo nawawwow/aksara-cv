@@ -38,7 +38,7 @@ import {
   type InterviewTurnIntent,
   type InterviewTurnResponse,
 } from "@/lib/ai-interview";
-import { evaluateAtsScore } from "@/lib/ats-scorer";
+import { evaluateAtsScore, getAtsScoreVariant } from "@/lib/ats-scorer";
 import { useCvStore } from "@/store/cv-store";
 import { readTtsMutedSnapshot, useInterviewTts } from "./use-interview-tts";
 
@@ -273,7 +273,9 @@ export function AiInterviewStudio() {
   const {
     isMuted,
     isSpeaking,
+    isQuotaLimited,
     toggleMute,
+    resetQuotaCooldown,
     beginSequence,
     stopPlayback,
     isGenerationCurrent,
@@ -282,8 +284,27 @@ export function AiInterviewStudio() {
   } = useInterviewTts();
 
   const startedOnceRef = useRef(false);
+  const activeRequestAbortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const abortActiveInterviewRequest = useCallback(() => {
+    const controller = activeRequestAbortRef.current;
+    activeRequestAbortRef.current = null;
+    if (controller) {
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort cleanup errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      abortActiveInterviewRequest();
+    };
+  }, [abortActiveInterviewRequest]);
 
   const isInitialStarting = session.messages.length === 0 && !errorMessage;
   const isLoading = loadingMode !== null || isInitialStarting;
@@ -357,8 +378,8 @@ export function AiInterviewStudio() {
     async (messageIndex: number, bubbles: string[]) => {
       if (bubbles.length === 0) return;
 
-      // Hard-disconnect token-saving path: fire zero /api/ai/tts requests while muted
-      if (readTtsMutedSnapshot()) {
+      // Hard-disconnect token-saving path (when muted) or active session 429 quota cooldown
+      if (readTtsMutedSnapshot() || isQuotaLimited) {
         if (bubbles.length > 1 && !prefersReducedMotion()) {
           setRevealState({
             messageIndex,
@@ -437,8 +458,8 @@ export function AiInterviewStudio() {
         const isLastBubble = i === bubbles.length - 1;
 
         if (audioResult.status !== "ok") {
-          if (audioResult.status === "error") {
-            // Graceful degradation: never block text chat if TTS fails or rate-limits
+          if (audioResult.status === "error" || audioResult.status === "rate_limited") {
+            // Graceful degradation: never block text chat if TTS fails or hits daily quota
             fallbackRemainingToText(i + 1);
           }
           return;
@@ -479,7 +500,14 @@ export function AiInterviewStudio() {
         setRevealState(null);
       }
     },
-    [beginSequence, fetchBubbleAudio, isGenerationCurrent, playAudioUrl, stopPlayback]
+    [
+      beginSequence,
+      fetchBubbleAudio,
+      isGenerationCurrent,
+      isQuotaLimited,
+      playAudioUrl,
+      stopPlayback,
+    ]
   );
 
   // Auto-resize composer textarea without spawning a 1-line border-box scrollbar
@@ -510,6 +538,10 @@ export function AiInterviewStudio() {
       currentTopicKey: string;
       currentTopicProbeCount: number;
     }) => {
+      abortActiveInterviewRequest();
+      const controller = new AbortController();
+      activeRequestAbortRef.current = controller;
+
       stopPlayback();
       setLoadingMode("turn");
       setRevealState(null);
@@ -533,7 +565,12 @@ export function AiInterviewStudio() {
             currentTopicKey: params.currentTopicKey,
             currentTopicProbeCount: params.currentTopicProbeCount,
           }),
+          signal: controller.signal,
         });
+
+        if (activeRequestAbortRef.current === controller) {
+          activeRequestAbortRef.current = null;
+        }
 
         const payload = (await response.json().catch(() => ({}))) as Partial<
           InterviewTurnResponse & { error?: string }
@@ -589,6 +626,12 @@ export function AiInterviewStudio() {
 
         void orchestrateBubbleReveal(nextMessages.length - 1, responseBubbles);
       } catch (err) {
+        if (activeRequestAbortRef.current === controller) {
+          activeRequestAbortRef.current = null;
+        }
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setErrorMessage(
           err instanceof Error
             ? err.message
@@ -609,11 +652,15 @@ export function AiInterviewStudio() {
         setLoadingMode(null);
       }
     },
-    [orchestrateBubbleReveal, stopPlayback]
+    [abortActiveInterviewRequest, orchestrateBubbleReveal, stopPlayback]
   );
 
   const requestFinalize = useCallback(
     async (messages: InterviewMessage[]) => {
+      abortActiveInterviewRequest();
+      const controller = new AbortController();
+      activeRequestAbortRef.current = controller;
+
       stopPlayback();
       setLoadingMode("finalize");
       setErrorMessage(null);
@@ -632,7 +679,12 @@ export function AiInterviewStudio() {
             jobDescription: latestState.jobDescription,
             messages,
           }),
+          signal: controller.signal,
         });
+
+        if (activeRequestAbortRef.current === controller) {
+          activeRequestAbortRef.current = null;
+        }
 
         const payload = (await response.json().catch(() => ({}))) as Partial<
           InterviewFinalizeResponse & { error?: string }
@@ -660,6 +712,12 @@ export function AiInterviewStudio() {
           },
         });
       } catch (err) {
+        if (activeRequestAbortRef.current === controller) {
+          activeRequestAbortRef.current = null;
+        }
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setErrorMessage(
           err instanceof Error
             ? err.message
@@ -670,10 +728,11 @@ export function AiInterviewStudio() {
         setLoadingMode(null);
       }
     },
-    [stopPlayback]
+    [abortActiveInterviewRequest, stopPlayback]
   );
 
-  // Automatically start the first AI question once hydrated if session is empty
+  // Automatically start the first AI question once hydrated if session is empty.
+  // Aborts and resets startedOnceRef when cleanup interrupts an in-flight mount (React 19 Strict Mode).
   useEffect(() => {
     if (!hydrationReady || startedOnceRef.current) return;
     if (session.messages.length > 0) {
@@ -683,6 +742,8 @@ export function AiInterviewStudio() {
     startedOnceRef.current = true;
 
     let cancelled = false;
+    let completed = false;
+    const controller = new AbortController();
     const latestState = useCvStore.getState();
     const latestDoc = latestState.document;
 
@@ -701,6 +762,7 @@ export function AiInterviewStudio() {
             currentTopicKey: "profile:intro",
             currentTopicProbeCount: 0,
           }),
+          signal: controller.signal,
         });
 
         const payload = (await response.json().catch(() => ({}))) as Partial<
@@ -726,6 +788,7 @@ export function AiInterviewStudio() {
             ? payload.topicKey.trim()
             : `${nextStage}:intro`;
 
+        completed = true;
         writeInterviewSession({
           messages: [
             {
@@ -746,7 +809,8 @@ export function AiInterviewStudio() {
 
         void orchestrateBubbleReveal(0, responseBubbles);
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || (err instanceof Error && err.name === "AbortError")) return;
+        completed = true;
         setErrorMessage(
           err instanceof Error
             ? err.message
@@ -758,6 +822,10 @@ export function AiInterviewStudio() {
 
     return () => {
       cancelled = true;
+      if (!completed) {
+        controller.abort();
+        startedOnceRef.current = false;
+      }
     };
   }, [hydrationReady, orchestrateBubbleReveal, session.messages.length]);
 
@@ -874,6 +942,7 @@ export function AiInterviewStudio() {
   const handleRestartSession = () => {
     if (isBusy) return;
     stopPlayback();
+    resetQuotaCooldown();
     setInputText("");
     setRevealState(null);
     setErrorMessage(null);
@@ -943,7 +1012,9 @@ export function AiInterviewStudio() {
               title={
                 isMuted
                   ? "Suara mati (hemat token) — klik untuk nyalakan"
-                  : "Suara aktif — klik untuk matikan"
+                  : isQuotaLimited
+                    ? "Kuota suara AI sementara tercapai — lanjut mode teks (klik untuk coba lagi nanti)"
+                    : "Suara aktif — klik untuk matikan"
               }
               className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px] sm:min-w-0 ${
                 !isMuted && isSpeaking ? "text-tertiary" : "text-secondary hover:text-primary"
@@ -1125,9 +1196,9 @@ export function AiInterviewStudio() {
                     <span
                       data-testid="interview-ats-score-badge"
                       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[12px] font-bold ${
-                        previewAts.score >= 80
+                        getAtsScoreVariant(previewAts.score) === "pass"
                           ? "border-tertiary/30 bg-tertiary/10 text-tertiary"
-                          : previewAts.score >= 60
+                          : getAtsScoreVariant(previewAts.score) === "warn"
                             ? "border-warning/30 bg-warning/10 text-warning"
                             : "border-error/30 bg-error/10 text-error"
                       }`}
