@@ -22,13 +22,17 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  getMessageBubbles,
   INTERVIEW_STAGES,
+  INTERVIEW_TURN_INTENTS,
+  MAX_BUBBLES_PER_TURN,
   MAX_INTERVIEW_MESSAGES,
   mergeInterviewPatchIntoCv,
   summarizeInterviewPatch,
   type InterviewFinalizeResponse,
   type InterviewMessage,
   type InterviewStageKey,
+  type InterviewTurnIntent,
   type InterviewTurnResponse,
 } from "@/lib/ai-interview";
 import { useCvStore } from "@/store/cv-store";
@@ -41,6 +45,8 @@ interface InterviewSessionState {
   stageIndex: number;
   stageLabel: string;
   readyToFinalize: boolean;
+  lastIntent: InterviewTurnIntent;
+  currentTopicProbeCount: number;
   draftResult: InterviewFinalizeResponse | null;
 }
 
@@ -50,13 +56,62 @@ const EMPTY_SESSION: InterviewSessionState = {
   stageIndex: 1,
   stageLabel: INTERVIEW_STAGES[0]!.label,
   readyToFinalize: false,
+  lastIntent: "rapport",
+  currentTopicProbeCount: 0,
   draftResult: null,
 };
 
 type RetryAction =
   | { type: "start" }
-  | { type: "chat"; messages: InterviewMessage[]; skipCurrentTopic: boolean }
+  | {
+      type: "chat";
+      messages: InterviewMessage[];
+      skipCurrentTopic: boolean;
+      currentTopicProbeCount: number;
+    }
   | { type: "finalize"; messages: InterviewMessage[] };
+
+interface BubbleRevealState {
+  messageIndex: number;
+  visibleCount: number;
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function computeBubbleDelayMs(bubbleText: string): number {
+  return Math.min(900, Math.max(450, bubbleText.length * 18));
+}
+
+function computeNextProbeCount(params: {
+  prevStage: InterviewStageKey;
+  nextStage: InterviewStageKey;
+  intent: InterviewTurnIntent;
+  prevCount: number;
+  skipped: boolean;
+}): number {
+  if (params.skipped || params.intent !== "probe_deeper") {
+    return 0;
+  }
+  return params.nextStage !== params.prevStage ? 1 : params.prevCount + 1;
+}
+
+function extractResponseBubbles(payload: Partial<InterviewTurnResponse>): string[] {
+  if (Array.isArray(payload.bubbles)) {
+    const cleaned = payload.bubbles
+      .filter((b): b is string => typeof b === "string")
+      .map((b) => b.trim())
+      .filter((b) => b.length > 0)
+      .slice(0, MAX_BUBBLES_PER_TURN);
+    if (cleaned.length > 0) return cleaned;
+  }
+  if (typeof payload.reply === "string" && payload.reply.trim().length > 0) {
+    return [payload.reply.trim()];
+  }
+  return [];
+}
 
 const sessionListeners = new Set<() => void>();
 let cachedRawSession: string | null = null;
@@ -80,15 +135,33 @@ function readInterviewSessionSnapshot(): InterviewSessionState {
       cachedParsedSession = EMPTY_SESSION;
       return EMPTY_SESSION;
     }
+    const parsedIntent =
+      typeof parsed.lastIntent === "string" &&
+      INTERVIEW_TURN_INTENTS.includes(parsed.lastIntent as InterviewTurnIntent)
+        ? (parsed.lastIntent as InterviewTurnIntent)
+        : "rapport";
     cachedRawSession = raw;
     cachedParsedSession = {
-      messages: parsed.messages.filter(
-        (m): m is InterviewMessage =>
-          Boolean(m) &&
-          (m.role === "assistant" || m.role === "user") &&
-          typeof m.content === "string" &&
-          m.content.trim().length > 0
-      ),
+      messages: parsed.messages
+        .filter(
+          (m): m is InterviewMessage =>
+            Boolean(m) &&
+            (m.role === "assistant" || m.role === "user") &&
+            typeof m.content === "string" &&
+            m.content.trim().length > 0
+        )
+        .map((m) => {
+          if (m.role === "assistant" && Array.isArray(m.bubbles)) {
+            const validBubbles = m.bubbles
+              .filter((b): b is string => typeof b === "string" && b.trim().length > 0)
+              .map((b) => b.trim())
+              .slice(0, MAX_BUBBLES_PER_TURN);
+            return validBubbles.length > 0
+              ? { role: m.role, content: m.content, bubbles: validBubbles }
+              : { role: m.role, content: m.content };
+          }
+          return { role: m.role, content: m.content };
+        }),
       stage: parsed.stage ?? "profile",
       stageIndex: typeof parsed.stageIndex === "number" ? parsed.stageIndex : 1,
       stageLabel:
@@ -96,6 +169,11 @@ function readInterviewSessionSnapshot(): InterviewSessionState {
           ? parsed.stageLabel
           : INTERVIEW_STAGES[0]!.label,
       readyToFinalize: Boolean(parsed.readyToFinalize),
+      lastIntent: parsedIntent,
+      currentTopicProbeCount:
+        typeof parsed.currentTopicProbeCount === "number" && parsed.currentTopicProbeCount >= 0
+          ? parsed.currentTopicProbeCount
+          : 0,
       draftResult: parsed.draftResult ?? null,
     };
     return cachedParsedSession;
@@ -161,6 +239,7 @@ export function AiInterviewStudio() {
 
   const [inputText, setInputText] = useState("");
   const [loadingMode, setLoadingMode] = useState<"turn" | "finalize" | null>(null);
+  const [revealState, setRevealState] = useState<BubbleRevealState | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastFailedAction, setLastFailedAction] = useState<RetryAction | null>(null);
   const [hydrationFallbackReady, setHydrationFallbackReady] = useState(false);
@@ -173,9 +252,11 @@ export function AiInterviewStudio() {
 
   const isInitialStarting = session.messages.length === 0 && !errorMessage;
   const isLoading = loadingMode !== null || isInitialStarting;
+  const isRevealingBubbles = revealState !== null;
+  const isBusy = isLoading || isRevealingBubbles;
   const hasUserReply = session.messages.some((m) => m.role === "user");
   const reachedTurnLimit = session.messages.length >= MAX_INTERVIEW_MESSAGES;
-  const isComposerDisabled = isLoading || reachedTurnLimit || session.draftResult !== null;
+  const isComposerDisabled = isBusy || reachedTurnLimit || session.draftResult !== null;
   const lastMessageRole = session.messages[session.messages.length - 1]?.role ?? null;
 
   // Ensure Zustand IndexedDB hydration completes before sending CV context to Gemini
@@ -191,7 +272,35 @@ export function AiInterviewStudio() {
 
   useEffect(() => {
     scrollToLatest();
-  }, [session.messages.length, session.draftResult, isLoading, errorMessage, scrollToLatest]);
+  }, [
+    session.messages.length,
+    session.draftResult,
+    isLoading,
+    revealState?.visibleCount,
+    errorMessage,
+    scrollToLatest,
+  ]);
+
+  // Staggered multi-bubble reveal (Bubble 1 renders immediately; Bubble 2 & 3 follow typing dots)
+  useEffect(() => {
+    if (!revealState) return;
+    const msg = session.messages[revealState.messageIndex];
+    if (!msg) return;
+    const bubbles = getMessageBubbles(msg);
+    if (revealState.visibleCount >= bubbles.length) return;
+
+    const nextBubble = bubbles[revealState.visibleCount] ?? "";
+    const delayMs = computeBubbleDelayMs(nextBubble);
+    const timer = window.setTimeout(() => {
+      setRevealState((current) => {
+        if (!current || current.messageIndex !== revealState.messageIndex) return null;
+        const nextCount = current.visibleCount + 1;
+        return nextCount >= bubbles.length ? null : { ...current, visibleCount: nextCount };
+      });
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [revealState, session.messages]);
 
   // Auto-resize composer textarea
   useEffect(() => {
@@ -214,13 +323,16 @@ export function AiInterviewStudio() {
       action: "start" | "chat";
       messages: InterviewMessage[];
       skipCurrentTopic: boolean;
+      currentTopicProbeCount: number;
     }) => {
       setLoadingMode("turn");
+      setRevealState(null);
       setErrorMessage(null);
       setLastFailedAction(null);
 
       try {
         const latestDoc = useCvStore.getState().document;
+        const previousSnapshot = readInterviewSessionSnapshot();
         const response = await fetch("/api/ai/interview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -230,6 +342,7 @@ export function AiInterviewStudio() {
             currentDocument: latestDoc,
             messages: params.messages,
             skipCurrentTopic: params.skipCurrentTopic,
+            currentTopicProbeCount: params.currentTopicProbeCount,
           }),
         });
 
@@ -237,26 +350,53 @@ export function AiInterviewStudio() {
           InterviewTurnResponse & { error?: string }
         >;
 
-        if (!response.ok || !payload.reply) {
+        const responseBubbles = extractResponseBubbles(payload);
+        if (!response.ok || responseBubbles.length === 0) {
           throw new Error(
             payload.error ||
               "Layanan Wawancara AI sedang tidak tersedia. Silakan klik Coba Lagi beberapa saat lagi."
           );
         }
 
+        const nextStage: InterviewStageKey = payload.stage ?? "profile";
+        const nextIntent: InterviewTurnIntent =
+          payload.intent && INTERVIEW_TURN_INTENTS.includes(payload.intent)
+            ? payload.intent
+            : "collect_fact";
+        const nextProbeCount = computeNextProbeCount({
+          prevStage: previousSnapshot.stage,
+          nextStage,
+          intent: nextIntent,
+          prevCount: params.currentTopicProbeCount,
+          skipped: params.skipCurrentTopic,
+        });
+
         const nextMessages: InterviewMessage[] = [
           ...params.messages,
-          { role: "assistant", content: payload.reply },
+          {
+            role: "assistant",
+            content: responseBubbles.join("\n\n"),
+            bubbles: responseBubbles,
+          },
         ];
 
         writeInterviewSession({
           messages: nextMessages,
-          stage: payload.stage ?? "profile",
+          stage: nextStage,
           stageIndex: payload.stageIndex ?? 1,
           stageLabel: payload.stageLabel ?? INTERVIEW_STAGES[0]!.label,
           readyToFinalize: Boolean(payload.readyToFinalize),
+          lastIntent: nextIntent,
+          currentTopicProbeCount: nextProbeCount,
           draftResult: null,
         });
+
+        if (responseBubbles.length > 1 && !prefersReducedMotion()) {
+          setRevealState({
+            messageIndex: nextMessages.length - 1,
+            visibleCount: 1,
+          });
+        }
       } catch (err) {
         setErrorMessage(
           err instanceof Error
@@ -270,6 +410,7 @@ export function AiInterviewStudio() {
                 type: "chat",
                 messages: params.messages,
                 skipCurrentTopic: params.skipCurrentTopic,
+                currentTopicProbeCount: params.currentTopicProbeCount,
               }
         );
       } finally {
@@ -353,6 +494,7 @@ export function AiInterviewStudio() {
             currentDocument: latestDoc,
             messages: [],
             skipCurrentTopic: false,
+            currentTopicProbeCount: 0,
           }),
         });
 
@@ -361,21 +503,42 @@ export function AiInterviewStudio() {
         >;
 
         if (cancelled) return;
-        if (!response.ok || !payload.reply) {
+        const responseBubbles = extractResponseBubbles(payload);
+        if (!response.ok || responseBubbles.length === 0) {
           throw new Error(
             payload.error ||
               "Layanan Wawancara AI sedang tidak tersedia. Silakan klik Coba Lagi beberapa saat lagi."
           );
         }
 
+        const nextIntent: InterviewTurnIntent =
+          payload.intent && INTERVIEW_TURN_INTENTS.includes(payload.intent)
+            ? payload.intent
+            : "rapport";
+
         writeInterviewSession({
-          messages: [{ role: "assistant", content: payload.reply }],
+          messages: [
+            {
+              role: "assistant",
+              content: responseBubbles.join("\n\n"),
+              bubbles: responseBubbles,
+            },
+          ],
           stage: payload.stage ?? "profile",
           stageIndex: payload.stageIndex ?? 1,
           stageLabel: payload.stageLabel ?? INTERVIEW_STAGES[0]!.label,
           readyToFinalize: Boolean(payload.readyToFinalize),
+          lastIntent: nextIntent,
+          currentTopicProbeCount: 0,
           draftResult: null,
         });
+
+        if (responseBubbles.length > 1 && !prefersReducedMotion()) {
+          setRevealState({
+            messageIndex: 0,
+            visibleCount: 1,
+          });
+        }
       } catch (err) {
         if (cancelled) return;
         setErrorMessage(
@@ -394,7 +557,7 @@ export function AiInterviewStudio() {
 
   const handleSend = () => {
     const trimmed = inputText.trim();
-    if (!trimmed || isLoading || reachedTurnLimit) return;
+    if (!trimmed || isBusy || reachedTurnLimit) return;
 
     const nextMessages: InterviewMessage[] = [
       ...session.messages,
@@ -406,32 +569,52 @@ export function AiInterviewStudio() {
       draftResult: null,
     });
     setInputText("");
-    void requestTurn({ action: "chat", messages: nextMessages, skipCurrentTopic: false });
+    void requestTurn({
+      action: "chat",
+      messages: nextMessages,
+      skipCurrentTopic: false,
+      currentTopicProbeCount: session.currentTopicProbeCount,
+    });
   };
 
   const handleSkipTopic = () => {
-    if (isLoading || reachedTurnLimit) return;
+    if (isBusy || reachedTurnLimit) return;
+    const skipLabel =
+      session.lastIntent === "probe_deeper"
+        ? "Cukup untuk bagian ini, lanjut ke topik berikutnya ya."
+        : "Lewati topik ini, lanjut ke pertanyaan berikutnya.";
     const nextMessages: InterviewMessage[] = [
       ...session.messages,
-      { role: "user", content: "Lewati topik ini, lanjut ke pertanyaan berikutnya." },
+      { role: "user", content: skipLabel },
     ];
     writeInterviewSession({
       ...session,
       messages: nextMessages,
+      currentTopicProbeCount: 0,
       draftResult: null,
     });
-    void requestTurn({ action: "chat", messages: nextMessages, skipCurrentTopic: true });
+    void requestTurn({
+      action: "chat",
+      messages: nextMessages,
+      skipCurrentTopic: true,
+      currentTopicProbeCount: 0,
+    });
   };
 
   const handleFinalize = () => {
-    if (isLoading || !hasUserReply) return;
+    if (isBusy || !hasUserReply) return;
     void requestFinalize(session.messages);
   };
 
   const handleRetry = () => {
-    if (!lastFailedAction || isLoading) return;
+    if (!lastFailedAction || isBusy) return;
     if (lastFailedAction.type === "start") {
-      void requestTurn({ action: "start", messages: [], skipCurrentTopic: false });
+      void requestTurn({
+        action: "start",
+        messages: [],
+        skipCurrentTopic: false,
+        currentTopicProbeCount: 0,
+      });
       return;
     }
     if (lastFailedAction.type === "chat") {
@@ -439,6 +622,7 @@ export function AiInterviewStudio() {
         action: "chat",
         messages: lastFailedAction.messages,
         skipCurrentTopic: lastFailedAction.skipCurrentTopic,
+        currentTopicProbeCount: lastFailedAction.currentTopicProbeCount,
       });
       return;
     }
@@ -464,13 +648,19 @@ export function AiInterviewStudio() {
   };
 
   const handleRestartSession = () => {
-    if (isLoading) return;
+    if (isBusy) return;
     setInputText("");
+    setRevealState(null);
     setErrorMessage(null);
     setLastFailedAction(null);
     clearInterviewSession();
     startedOnceRef.current = true;
-    void requestTurn({ action: "start", messages: [], skipCurrentTopic: false });
+    void requestTurn({
+      action: "start",
+      messages: [],
+      skipCurrentTopic: false,
+      currentTopicProbeCount: 0,
+    });
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -509,7 +699,7 @@ export function AiInterviewStudio() {
               <button
                 type="button"
                 onClick={handleRestartSession}
-                disabled={isLoading}
+                disabled={isBusy}
                 className="inline-flex min-h-[32px] items-center gap-1 rounded-sm px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-neutral hover:text-primary disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -530,54 +720,96 @@ export function AiInterviewStudio() {
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2.5 self-start rounded-lg border border-outline bg-surface px-4 py-3 text-[13.5px] text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
+              className="flex items-center gap-2.5 self-start rounded-2xl rounded-tl-sm border border-outline bg-surface px-4 py-2.5 text-[13.5px] text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
             >
               <Loader2 className="h-4 w-4 animate-spin text-tertiary" aria-hidden="true" />
               <span>
                 {cvDoc.fullName.trim()
-                  ? "Membaca lembar CV Anda dan menyiapkan pertanyaan..."
-                  : "Menyiapkan pertanyaan pertama wawancara CV..."}
+                  ? "Membaca lembar CV kamu dulu ya..."
+                  : "Menyiapkan obrolan wawancara CV..."}
               </span>
             </div>
           ) : null}
 
-          {session.messages.map((msg, idx) =>
-            msg.role === "assistant" ? (
-              <div
-                key={`msg-${idx}`}
-                className="flex items-start gap-2.5 self-start sm:max-w-[88%]"
-              >
-                <span
-                  aria-hidden="true"
-                  className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-tertiary/20 bg-tertiary/10 text-tertiary"
+          {session.messages.map((msg, idx) => {
+            if (msg.role === "assistant") {
+              const allBubbles = getMessageBubbles(msg);
+              const isCurrentRevealing = revealState?.messageIndex === idx;
+              const visibleBubbles = isCurrentRevealing
+                ? allBubbles.slice(0, revealState.visibleCount)
+                : allBubbles;
+
+              return (
+                <div
+                  key={`msg-${idx}`}
+                  data-testid="assistant-turn"
+                  className="flex items-start gap-2.5 self-start sm:max-w-[88%]"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                </span>
-                <div className="rounded-lg border border-outline bg-surface px-4 py-3 text-[14px] leading-relaxed whitespace-pre-line text-primary shadow-[0_1px_2px_rgba(17,24,39,0.03)]">
-                  {msg.content}
+                  <span
+                    aria-hidden="true"
+                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-tertiary/20 bg-tertiary/10 text-tertiary"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="flex flex-col items-start gap-1.5" aria-live="polite">
+                    {visibleBubbles.map((bubbleText, bubbleIdx) => (
+                      <div
+                        key={`msg-${idx}-b-${bubbleIdx}`}
+                        data-testid="assistant-bubble"
+                        className={`rounded-2xl border border-outline bg-surface px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-line text-primary shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${
+                          bubbleIdx === 0 ? "rounded-tl-sm" : "rounded-tl-md"
+                        }`}
+                      >
+                        {bubbleText}
+                      </div>
+                    ))}
+
+                    {isCurrentRevealing ? (
+                      <div
+                        data-testid="ai-typing-indicator"
+                        aria-label="Konsultan sedang mengetik pesan lanjutan"
+                        className="inline-flex items-center gap-1 rounded-2xl rounded-tl-md border border-outline bg-surface px-3.5 py-2.5 text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:0ms] motion-reduce:animate-none"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:150ms] motion-reduce:animate-none"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:300ms] motion-reduce:animate-none"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            ) : (
+              );
+            }
+
+            return (
               <div
                 key={`msg-${idx}`}
-                className="max-w-[85%] self-end rounded-lg bg-primary px-4 py-3 text-[14px] leading-relaxed whitespace-pre-line text-on-primary shadow-[0_1px_2px_rgba(17,24,39,0.06)]"
+                className="max-w-[85%] self-end rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-line text-on-primary shadow-[0_1px_2px_rgba(17,24,39,0.06)]"
               >
                 {msg.content}
               </div>
-            )
-          )}
+            );
+          })}
 
           {session.messages.length > 0 && isLoading ? (
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2.5 self-start rounded-lg border border-outline bg-surface px-4 py-3 text-[13.5px] text-secondary"
+              className="flex items-center gap-2.5 self-start rounded-2xl rounded-tl-sm border border-outline bg-surface px-4 py-2.5 text-[13.5px] text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
             >
               <Loader2 className="h-4 w-4 animate-spin text-tertiary" aria-hidden="true" />
               <span>
                 {loadingMode === "finalize"
-                  ? "Menyusun ringkasan profil CV Anda..."
-                  : "AI sedang menyiapkan pertanyaan berikutnya..."}
+                  ? "Menyusun ringkasan profil CV kamu..."
+                  : "Sedang menyimak..."}
               </span>
             </div>
           ) : null}
@@ -682,17 +914,19 @@ export function AiInterviewStudio() {
                 <button
                   type="button"
                   onClick={handleSkipTopic}
-                  disabled={isLoading || reachedTurnLimit}
+                  disabled={isBusy || reachedTurnLimit}
                   className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-outline bg-neutral px-3 text-[12px] font-medium text-secondary transition-colors hover:border-primary/30 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <FastForward className="h-3 w-3" aria-hidden="true" />
-                  <span>Lewati</span>
+                  <span>
+                    {session.lastIntent === "probe_deeper" ? "Lanjut topik lain" : "Lewati"}
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleFinalize}
-                  disabled={isLoading || !hasUserReply}
+                  disabled={isBusy || !hasUserReply}
                   className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                     session.readyToFinalize || reachedTurnLimit
                       ? "border-tertiary bg-tertiary text-on-tertiary hover:bg-primary"
@@ -731,8 +965,8 @@ export function AiInterviewStudio() {
                 session.draftResult
                   ? "Pilih Terapkan ke Lembar CV atau Lanjut Edit di Chat..."
                   : reachedTurnLimit
-                    ? "Klik Selesai & Susun CV untuk menyusun lembar CV Anda..."
-                    : "Ketik jawaban Anda... (Enter untuk kirim)"
+                    ? "Klik Selesai & Susun CV untuk menyusun lembar CV kamu..."
+                    : "Balas santai di sini... (Enter untuk kirim)"
               }
               className="max-h-40 min-h-[44px] flex-1 resize-none rounded-md border border-outline bg-neutral px-3.5 py-2.5 text-[14px] leading-snug text-primary placeholder:text-[#6b7280] focus:border-tertiary focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />

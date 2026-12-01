@@ -447,7 +447,13 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({
-            reply: "Halo! Siapa nama lengkap Anda dan posisi target yang ingin dilamar?",
+            bubbles: [
+              "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu.",
+              "Biar lebih akrab, nama lengkap kamu siapa?",
+            ],
+            reply:
+              "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu.\n\nBiar lebih akrab, nama lengkap kamu siapa?",
+            intent: "rapport",
             stage: "profile",
             stageIndex: 1,
             stageLabel: "Profil & Target Peran",
@@ -461,7 +467,13 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          reply: "Bagus sekali, Citra! Keahlian teknis utama apa yang paling Anda kuasai?",
+          bubbles: [
+            "Salam kenal, Citra! Frontend Engineer itu bidang yang seru banget.",
+            "Keahlian teknis utama apa yang paling kamu kuasai saat ini?",
+          ],
+          reply:
+            "Salam kenal, Citra! Frontend Engineer itu bidang yang seru banget.\n\nKeahlian teknis utama apa yang paling kamu kuasai saat ini?",
+          intent: "probe_deeper",
           stage: "skills_certs",
           stageIndex: 6,
           stageLabel: "Keahlian & Sertifikasi",
@@ -480,7 +492,8 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(page).toHaveURL(/\/wawancara$/);
     await expect(page.getByRole("link", { name: /Kembali/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Unduh PDF/i })).toBeHidden();
-    await expect(page.getByText(/Siapa nama lengkap Anda dan posisi target/i)).toBeVisible();
+    await expect(page.getByText(/Biar lebih akrab, nama lengkap kamu siapa/i)).toBeVisible();
+    await expect(page.getByTestId("assistant-bubble")).toHaveCount(2);
 
     const replyBox = page.getByLabel("Balas pertanyaan wawancara AI");
     await expect(replyBox).toBeFocused();
@@ -488,8 +501,10 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await page.getByRole("button", { name: "Kirim jawaban" }).click();
 
     await expect(
-      page.getByText(/Keahlian teknis utama apa yang paling Anda kuasai/i)
+      page.getByText(/Keahlian teknis utama apa yang paling kamu kuasai/i)
     ).toBeVisible();
+    await expect(page.getByTestId("assistant-bubble")).toHaveCount(4);
+    await expect(page.getByRole("button", { name: /^Lanjut topik lain$/i })).toBeVisible();
     await expect(page.getByTestId("interview-stage-indicator")).toContainText("Tahap 6/6");
     await expect(replyBox).toBeFocused();
 
