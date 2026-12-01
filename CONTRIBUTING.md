@@ -44,6 +44,19 @@ We follow **GitHub Flow** with atomic **Conventional Commits 1.0.0**:
 
 ---
 
+## Versioning & Release Policy
+
+We follow **Semantic Versioning 2.0.0** and **Keep a Changelog 1.1.0**, paired with automated release PRs via **Release Please** (`.github/workflows/release-please.yml`):
+
+- **User-Facing Merges Bump the Version:** Every merge into `main` that introduces user-facing changes MUST trigger a SemVer release bump:
+  - `feat!:` or `BREAKING CHANGE:` → **MAJOR** (`1.x.x` → `2.0.0`)
+  - `feat:` → **MINOR** (`1.2.0` → `1.3.0`)
+  - `fix:`, `perf:`, `revert:` → **PATCH** (`1.2.0` → `1.2.1`)
+- **Internal-Only Merges Do Not Bump:** Merges containing only `docs:`, `chore:`, `ci:`, `test:`, `style:`, `build:`, or behavior-preserving `refactor:` stay on the current version without creating noisy empty releases.
+- **Automated Release Flow:** After merging user-facing commits into `main`, `release-please` automatically opens or updates a Release PR updating `package.json`, `package-lock.json`, `.release-please-manifest.json`, and `CHANGELOG.md`. Merging that PR publishes the annotated `vX.Y.Z` tag and GitHub Release.
+
+---
+
 ## Pre-PR Verification Checklist
 
 Before opening a Pull Request, run every verification gate locally and confirm zero errors:
