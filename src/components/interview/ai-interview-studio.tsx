@@ -979,12 +979,13 @@ export function AiInterviewStudio() {
         aria-label="Percakapan Wawancara AI AksaraCV"
         className="flex-1 overflow-y-auto px-4 py-6"
       >
-        <div className="mx-auto flex max-w-2xl flex-col gap-4 pb-6">
+        <div className="mx-auto flex min-h-full max-w-2xl flex-col gap-4 pb-6">
           {session.messages.length === 0 && isLoading ? (
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2.5 self-start rounded-2xl rounded-tl-sm border border-outline bg-surface px-4 py-2.5 text-[13.5px] text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
+              data-testid="interview-loading-status"
+              className="my-auto flex items-center justify-center gap-2.5 self-center py-8 text-[13.5px] text-secondary"
             >
               <Loader2 className="h-4 w-4 animate-spin text-tertiary" aria-hidden="true" />
               <span>
@@ -1079,7 +1080,8 @@ export function AiInterviewStudio() {
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2.5 self-start rounded-2xl rounded-tl-sm border border-outline bg-surface px-4 py-2.5 text-[13.5px] text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
+              data-testid="interview-loading-status"
+              className="flex items-center justify-center gap-2.5 self-center py-3 text-[13.5px] text-secondary"
             >
               <Loader2 className="h-4 w-4 animate-spin text-tertiary" aria-hidden="true" />
               <span>

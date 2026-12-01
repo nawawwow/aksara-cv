@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Centered Bubble-Free Loading Indicators on `/wawancara` (`AiInterviewStudio`):** Centered all spinner status indicators (_Menyiapkan obrolan wawancara CV..._, _Sedang menyimak..._, and _Menyusun ringkasan profil CV kamu..._) directly in the editorial chat canvas without chat-bubble borders, backgrounds, or shadows.
+
 ## [1.6.0] - 2026-12-01
 
 ### Added

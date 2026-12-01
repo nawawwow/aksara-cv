@@ -447,6 +447,11 @@ describe("AiInterviewStudio (/wawancara)", () => {
 
     const { unmount } = render(<AiInterviewStudio />);
 
+    // Loading status renders centered without any chat bubble chrome
+    const loadingStatus = screen.getByTestId("interview-loading-status");
+    expect(loadingStatus).toHaveClass("self-center", "justify-center");
+    expect(loadingStatus.className).not.toMatch(/bg-surface|rounded-2xl|\bborder\b/);
+
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(/GEMINI_API_KEY/i);
     });
