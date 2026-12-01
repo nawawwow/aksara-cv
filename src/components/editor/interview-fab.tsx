@@ -13,7 +13,7 @@ export function InterviewFab() {
     <Link
       href="/wawancara"
       aria-label="Mulai Wawancara AI untuk membantu menyusun CV"
-      className="group no-print fixed right-4 bottom-4 z-30 inline-flex h-11 min-w-11 items-center justify-center rounded-full border border-white/10 bg-primary px-3.5 text-[13px] font-semibold text-on-primary shadow-lg transition-colors duration-300 hover:bg-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary motion-reduce:transition-none"
+      className="group no-print fixed right-4 bottom-4 z-30 inline-flex h-11 min-w-11 items-center justify-center rounded-full border border-white/10 bg-primary px-[13px] text-[13px] font-semibold text-on-primary shadow-lg transition-colors duration-300 hover:bg-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary motion-reduce:transition-none"
     >
       <Sparkles
         className="h-4 w-4 shrink-0 text-emerald-400 transition-transform duration-300 ease-out group-hover:scale-110 group-hover:rotate-12 motion-reduce:transition-none"

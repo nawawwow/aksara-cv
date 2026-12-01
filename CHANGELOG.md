@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Spurious Scrollbar on Single-Line `/wawancara` Chat Composer (`AiInterviewStudio`):** Included `border-box` vertical border thickness (`offsetHeight - clientHeight`) in auto-resize calculation, tuned single-line padding (`py-[9px]` = exact `44px`), and kept `overflow-y: hidden` until content actually exceeds the `160px` max height.
+- **Tablet `768px` Tier 2 Ribbon Wrap & Exact `44×44px` FAB Geometry (`DocsHeaderBar`, `InterviewFab`):** Compacted `md`-breakpoint Tier 2 spacing and hid secondary badge labels below `lg` so the Google Docs toolbar remains a crisp single row on `768px` tablets (`114px` total header height instead of wrapping to `158px`), and adjusted `InterviewFab` horizontal padding to `px-[13px]` for an exact `44×44px` circle at rest.
 
 ## [1.4.0] - 2026-12-01
 
