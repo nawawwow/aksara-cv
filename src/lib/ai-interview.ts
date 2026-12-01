@@ -1,0 +1,698 @@
+import { z } from "zod";
+import {
+  cvDocumentSchema,
+  cvLocaleSchema,
+  hasEducationContent,
+  hasExperienceContent,
+  hasOrganizationContent,
+  hasProjectContent,
+  sanitizeCvForExport,
+  toSafeHref,
+  type CvDocument,
+  type CvEducation,
+  type CvExperience,
+  type CvOrganization,
+  type CvProject,
+} from "./cv-schema";
+
+export const MAX_INTERVIEW_MESSAGES = 24;
+
+export const INTERVIEW_STAGE_KEYS = [
+  "profile",
+  "experiences",
+  "projects",
+  "educations",
+  "organizations",
+  "skills_certs",
+] as const;
+
+export type InterviewStageKey = (typeof INTERVIEW_STAGE_KEYS)[number];
+
+export interface InterviewStageMeta {
+  key: InterviewStageKey;
+  index: number;
+  label: string;
+}
+
+export const INTERVIEW_STAGES: readonly InterviewStageMeta[] = [
+  { key: "profile", index: 1, label: "Profil & Target Peran" },
+  { key: "experiences", index: 2, label: "Pengalaman Kerja" },
+  { key: "projects", index: 3, label: "Proyek Unggulan" },
+  { key: "educations", index: 4, label: "Pendidikan" },
+  { key: "organizations", index: 5, label: "Organisasi & Kepemimpinan" },
+  { key: "skills_certs", index: 6, label: "Keahlian & Sertifikasi" },
+] as const;
+
+export function getInterviewStageMeta(key: InterviewStageKey): InterviewStageMeta {
+  return INTERVIEW_STAGES.find((stage) => stage.key === key) ?? INTERVIEW_STAGES[0]!;
+}
+
+export const interviewStageKeySchema = z.enum(INTERVIEW_STAGE_KEYS);
+
+export const interviewMessageSchema = z.object({
+  role: z.enum(["assistant", "user"]),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Isi pesan tidak boleh kosong.")
+    .max(1500, "Pesan maksimal 1500 karakter."),
+});
+
+export type InterviewMessage = z.infer<typeof interviewMessageSchema>;
+
+export const interviewRequestSchema = z.object({
+  action: z.enum(["start", "chat", "finalize"]),
+  cvLocale: cvLocaleSchema.optional(),
+  currentDocument: cvDocumentSchema,
+  messages: z
+    .array(interviewMessageSchema)
+    .max(
+      MAX_INTERVIEW_MESSAGES,
+      `Sesi wawancara mencapai batas maksimal ${MAX_INTERVIEW_MESSAGES} pesan. Klik "Selesai & Susun CV" untuk menerapkan hasil wawancara.`
+    )
+    .default([]),
+  skipCurrentTopic: z.boolean().optional().default(false),
+});
+
+export type InterviewRequest = z.infer<typeof interviewRequestSchema>;
+
+export const interviewTurnResponseSchema = z.object({
+  reply: z.string().trim().min(2).max(1200),
+  stage: interviewStageKeySchema,
+  stageIndex: z.number().int().min(1).max(INTERVIEW_STAGES.length),
+  stageLabel: z.string().trim().min(1).max(80),
+  readyToFinalize: z.boolean(),
+});
+
+export type InterviewTurnResponse = z.infer<typeof interviewTurnResponseSchema>;
+
+const patchContactSchema = z
+  .object({
+    email: z.string().trim().max(160).optional(),
+    phone: z.string().trim().max(40).optional(),
+    location: z.string().trim().max(120).optional(),
+    linkedin: z.string().trim().max(300).optional(),
+    portfolio: z.string().trim().max(300).optional(),
+  })
+  .optional();
+
+const patchExperienceSchema = z.object({
+  company: z.string().trim().max(120).default(""),
+  role: z.string().trim().max(120).default(""),
+  location: z.string().trim().max(120).default(""),
+  period: z.string().trim().max(80).default(""),
+  highlights: z.array(z.string().trim().min(1).max(500)).max(12).default([]),
+});
+
+const patchProjectSchema = z.object({
+  name: z.string().trim().max(140).default(""),
+  role: z.string().trim().max(120).default(""),
+  context: z.string().trim().max(100).default(""),
+  period: z.string().trim().max(80).default(""),
+  highlights: z.array(z.string().trim().min(1).max(500)).max(8).default([]),
+});
+
+const patchEducationSchema = z.object({
+  institution: z.string().trim().max(160).default(""),
+  degree: z.string().trim().max(100).default(""),
+  fieldOfStudy: z.string().trim().max(120).default(""),
+  location: z.string().trim().max(120).default(""),
+  period: z.string().trim().max(80).default(""),
+  gpa: z.string().trim().max(32).default(""),
+  highlights: z.array(z.string().trim().min(1).max(300)).max(6).default([]),
+});
+
+const patchOrganizationSchema = z.object({
+  organization: z.string().trim().max(160).default(""),
+  role: z.string().trim().max(120).default(""),
+  location: z.string().trim().max(120).default(""),
+  period: z.string().trim().max(80).default(""),
+  highlights: z.array(z.string().trim().min(1).max(400)).max(8).default([]),
+});
+
+export const interviewDraftPatchSchema = z.object({
+  fullName: z.string().trim().max(120).optional(),
+  headline: z.string().trim().max(160).optional(),
+  contact: patchContactSchema,
+  summary: z.string().trim().max(2000).optional(),
+  experiences: z.array(patchExperienceSchema).max(20).optional(),
+  projects: z.array(patchProjectSchema).max(15).optional(),
+  educations: z.array(patchEducationSchema).max(10).optional(),
+  organizations: z.array(patchOrganizationSchema).max(15).optional(),
+  skills: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
+  certifications: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+});
+
+export type InterviewDraftPatch = z.infer<typeof interviewDraftPatchSchema>;
+
+export const interviewFinalizeResponseSchema = z.object({
+  summaryMessage: z.string().trim().min(2).max(1200),
+  highlights: z.array(z.string().trim().min(1).max(200)).max(12),
+  patch: interviewDraftPatchSchema,
+});
+
+export type InterviewFinalizeResponse = z.infer<typeof interviewFinalizeResponseSchema>;
+
+export interface InterviewChangeSummaryItem {
+  section: string;
+  detail: string;
+}
+
+/**
+ * Escapes XML special characters before interpolating untrusted user content into prompt tags.
+ */
+export function escapeXmlTagContent(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function normalizeLookupKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function makeInterviewEntryId(prefix: string, index: number): string {
+  return `${prefix}-ai-${index + 1}-${Date.now().toString(36)}`;
+}
+
+function sanitizeOptionalEmail(raw: string | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) ? trimmed : "";
+}
+
+function sanitizeOptionalUrl(raw: string | undefined): string {
+  if (!raw) return "";
+  const safe = toSafeHref(raw);
+  return safe ? raw.trim() : "";
+}
+
+function mergeUniqueStrings(existing: string[], incoming: string[], maxItems: number): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const raw of [...existing, ...incoming]) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = normalizeLookupKey(trimmed);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= maxItems) break;
+  }
+
+  return result;
+}
+
+/**
+ * Produces a concise sanitized summary of what is already populated vs. missing on the user's CV
+ * so Gemini asks adaptive follow-up questions without repeating answered profile fields.
+ */
+export function buildCvContextSummary(rawDoc: CvDocument): string {
+  const clean = sanitizeCvForExport(rawDoc);
+  const lines: string[] = [];
+
+  lines.push(`Bahasa CV: ${clean.cvLocale === "en" ? "English" : "Bahasa Indonesia"}`);
+  lines.push(`Nama Lengkap: ${clean.fullName || "(belum diisi)"}`);
+  lines.push(`Headline/Target Peran: ${clean.headline || "(belum diisi)"}`);
+
+  const contactBits = [
+    clean.contact.location ? `Lokasi=${clean.contact.location}` : null,
+    clean.contact.phone ? `Telp=${clean.contact.phone}` : null,
+    clean.contact.email ? `Email=${clean.contact.email}` : null,
+    clean.contact.linkedin ? `LinkedIn=${clean.contact.linkedin}` : null,
+    clean.contact.portfolio ? `Portofolio=${clean.contact.portfolio}` : null,
+  ].filter(Boolean);
+  lines.push(`Kontak terisi: ${contactBits.length > 0 ? contactBits.join(", ") : "(belum diisi)"}`);
+  lines.push(`Ringkasan Profil: ${clean.summary || "(belum diisi)"}`);
+
+  if (clean.experiences.length > 0) {
+    lines.push(
+      `Pengalaman Kerja (${clean.experiences.length}): ${clean.experiences
+        .map(
+          (exp) =>
+            `${exp.role || "?"} di ${exp.company || "?"} (${exp.period || "?"}, ${exp.highlights.length} poin)`
+        )
+        .join("; ")}`
+    );
+  } else {
+    lines.push("Pengalaman Kerja: (belum diisi)");
+  }
+
+  if (clean.projects.length > 0) {
+    lines.push(
+      `Proyek (${clean.projects.length}): ${clean.projects
+        .map((p) => `${p.name || "?"} (${p.role || "?"})`)
+        .join("; ")}`
+    );
+  } else {
+    lines.push("Proyek: (belum diisi)");
+  }
+
+  if (clean.educations.length > 0) {
+    lines.push(
+      `Pendidikan (${clean.educations.length}): ${clean.educations
+        .map(
+          (e) =>
+            `${[e.degree, e.fieldOfStudy].filter(Boolean).join(" ") || "?"} - ${e.institution || "?"} (${e.period || "?"})`
+        )
+        .join("; ")}`
+    );
+  } else {
+    lines.push("Pendidikan: (belum diisi)");
+  }
+
+  if (clean.organizations.length > 0) {
+    lines.push(
+      `Organisasi (${clean.organizations.length}): ${clean.organizations
+        .map((o) => `${o.role || "?"} di ${o.organization || "?"}`)
+        .join("; ")}`
+    );
+  } else {
+    lines.push("Organisasi: (belum diisi)");
+  }
+
+  lines.push(
+    clean.skills.length > 0
+      ? `Keahlian (${clean.skills.length}): ${clean.skills.join(", ")}`
+      : "Keahlian: (belum diisi)"
+  );
+
+  lines.push(
+    clean.certifications.length > 0
+      ? `Sertifikasi (${clean.certifications.length}): ${clean.certifications.join("; ")}`
+      : "Sertifikasi: (belum diisi)"
+  );
+
+  return lines.join("\n");
+}
+
+function mergeExperiences(
+  existing: CvExperience[],
+  incoming: NonNullable<InterviewDraftPatch["experiences"]>
+): CvExperience[] {
+  const validIncoming = incoming.filter((item) =>
+    Boolean(item.company || item.role || item.period || item.highlights.length > 0)
+  );
+  if (validIncoming.length === 0) return existing;
+
+  const populatedExisting = existing.filter(hasExperienceContent);
+  if (populatedExisting.length === 0) {
+    return validIncoming.slice(0, 20).map((item, idx) => ({
+      id: makeInterviewEntryId("exp", idx),
+      company: item.company,
+      role: item.role,
+      location: item.location,
+      period: item.period,
+      highlights: item.highlights.length > 0 ? item.highlights : [""],
+    }));
+  }
+
+  const merged = populatedExisting.map((item) => ({
+    ...item,
+    highlights: [...item.highlights],
+  }));
+
+  for (let idx = 0; idx < validIncoming.length; idx += 1) {
+    const inc = validIncoming[idx]!;
+    const key = normalizeLookupKey(inc.company || inc.role);
+    const matchIndex = key
+      ? merged.findIndex(
+          (item) =>
+            (inc.company && normalizeLookupKey(item.company) === normalizeLookupKey(inc.company)) ||
+            (!inc.company &&
+              inc.role &&
+              normalizeLookupKey(item.role) === normalizeLookupKey(inc.role))
+        )
+      : -1;
+
+    if (matchIndex >= 0) {
+      const target = merged[matchIndex]!;
+      merged[matchIndex] = {
+        ...target,
+        company: inc.company || target.company,
+        role: inc.role || target.role,
+        location: inc.location || target.location || "",
+        period: inc.period || target.period,
+        highlights:
+          inc.highlights.length > 0
+            ? mergeUniqueStrings(target.highlights, inc.highlights, 12)
+            : target.highlights,
+      };
+    } else if (merged.length < 20) {
+      merged.push({
+        id: makeInterviewEntryId("exp", idx),
+        company: inc.company,
+        role: inc.role,
+        location: inc.location,
+        period: inc.period,
+        highlights: inc.highlights.length > 0 ? inc.highlights : [""],
+      });
+    }
+  }
+
+  return merged;
+}
+
+function mergeProjects(
+  existing: CvProject[],
+  incoming: NonNullable<InterviewDraftPatch["projects"]>
+): CvProject[] {
+  const validIncoming = incoming.filter((item) =>
+    Boolean(item.name || item.role || item.context || item.period || item.highlights.length > 0)
+  );
+  if (validIncoming.length === 0) return existing;
+
+  const populatedExisting = existing.filter(hasProjectContent);
+  if (populatedExisting.length === 0) {
+    return validIncoming.slice(0, 15).map((item, idx) => ({
+      id: makeInterviewEntryId("proj", idx),
+      name: item.name,
+      role: item.role,
+      context: item.context,
+      period: item.period,
+      highlights: item.highlights.length > 0 ? item.highlights : [""],
+    }));
+  }
+
+  const merged = populatedExisting.map((item) => ({
+    ...item,
+    highlights: [...item.highlights],
+  }));
+
+  for (let idx = 0; idx < validIncoming.length; idx += 1) {
+    const inc = validIncoming[idx]!;
+    const matchIndex = inc.name
+      ? merged.findIndex((item) => normalizeLookupKey(item.name) === normalizeLookupKey(inc.name))
+      : -1;
+
+    if (matchIndex >= 0) {
+      const target = merged[matchIndex]!;
+      merged[matchIndex] = {
+        ...target,
+        name: inc.name || target.name,
+        role: inc.role || target.role,
+        context: inc.context || target.context || "",
+        period: inc.period || target.period,
+        highlights:
+          inc.highlights.length > 0
+            ? mergeUniqueStrings(target.highlights, inc.highlights, 8)
+            : target.highlights,
+      };
+    } else if (merged.length < 15) {
+      merged.push({
+        id: makeInterviewEntryId("proj", idx),
+        name: inc.name,
+        role: inc.role,
+        context: inc.context,
+        period: inc.period,
+        highlights: inc.highlights.length > 0 ? inc.highlights : [""],
+      });
+    }
+  }
+
+  return merged;
+}
+
+function mergeEducations(
+  existing: CvEducation[],
+  incoming: NonNullable<InterviewDraftPatch["educations"]>
+): CvEducation[] {
+  const validIncoming = incoming.filter((item) =>
+    Boolean(
+      item.institution ||
+      item.degree ||
+      item.fieldOfStudy ||
+      item.period ||
+      item.gpa ||
+      item.highlights.length > 0
+    )
+  );
+  if (validIncoming.length === 0) return existing;
+
+  const populatedExisting = existing.filter(hasEducationContent);
+  if (populatedExisting.length === 0) {
+    return validIncoming.slice(0, 10).map((item, idx) => ({
+      id: makeInterviewEntryId("edu", idx),
+      institution: item.institution,
+      degree: item.degree,
+      fieldOfStudy: item.fieldOfStudy,
+      location: item.location,
+      period: item.period,
+      gpa: item.gpa,
+      highlights: item.highlights,
+    }));
+  }
+
+  const merged = populatedExisting.map((item) => ({
+    ...item,
+    highlights: [...(item.highlights ?? [])],
+  }));
+
+  for (let idx = 0; idx < validIncoming.length; idx += 1) {
+    const inc = validIncoming[idx]!;
+    const matchIndex = inc.institution
+      ? merged.findIndex(
+          (item) => normalizeLookupKey(item.institution) === normalizeLookupKey(inc.institution)
+        )
+      : -1;
+
+    if (matchIndex >= 0) {
+      const target = merged[matchIndex]!;
+      merged[matchIndex] = {
+        ...target,
+        institution: inc.institution || target.institution,
+        degree: inc.degree || target.degree,
+        fieldOfStudy: inc.fieldOfStudy || target.fieldOfStudy || "",
+        location: inc.location || target.location || "",
+        period: inc.period || target.period,
+        gpa: inc.gpa || target.gpa || "",
+        highlights:
+          inc.highlights.length > 0
+            ? mergeUniqueStrings(target.highlights ?? [], inc.highlights, 6)
+            : (target.highlights ?? []),
+      };
+    } else if (merged.length < 10) {
+      merged.push({
+        id: makeInterviewEntryId("edu", idx),
+        institution: inc.institution,
+        degree: inc.degree,
+        fieldOfStudy: inc.fieldOfStudy,
+        location: inc.location,
+        period: inc.period,
+        gpa: inc.gpa,
+        highlights: inc.highlights,
+      });
+    }
+  }
+
+  return merged;
+}
+
+function mergeOrganizations(
+  existing: CvOrganization[],
+  incoming: NonNullable<InterviewDraftPatch["organizations"]>
+): CvOrganization[] {
+  const validIncoming = incoming.filter((item) =>
+    Boolean(item.organization || item.role || item.period || item.highlights.length > 0)
+  );
+  if (validIncoming.length === 0) return existing;
+
+  const populatedExisting = existing.filter(hasOrganizationContent);
+  if (populatedExisting.length === 0) {
+    return validIncoming.slice(0, 15).map((item, idx) => ({
+      id: makeInterviewEntryId("org", idx),
+      organization: item.organization,
+      role: item.role,
+      location: item.location,
+      period: item.period,
+      highlights: item.highlights.length > 0 ? item.highlights : [""],
+    }));
+  }
+
+  const merged = populatedExisting.map((item) => ({
+    ...item,
+    highlights: [...item.highlights],
+  }));
+
+  for (let idx = 0; idx < validIncoming.length; idx += 1) {
+    const inc = validIncoming[idx]!;
+    const matchIndex = inc.organization
+      ? merged.findIndex(
+          (item) => normalizeLookupKey(item.organization) === normalizeLookupKey(inc.organization)
+        )
+      : -1;
+
+    if (matchIndex >= 0) {
+      const target = merged[matchIndex]!;
+      merged[matchIndex] = {
+        ...target,
+        organization: inc.organization || target.organization,
+        role: inc.role || target.role,
+        location: inc.location || target.location || "",
+        period: inc.period || target.period,
+        highlights:
+          inc.highlights.length > 0
+            ? mergeUniqueStrings(target.highlights, inc.highlights, 8)
+            : target.highlights,
+      };
+    } else if (merged.length < 15) {
+      merged.push({
+        id: makeInterviewEntryId("org", idx),
+        organization: inc.organization,
+        role: inc.role,
+        location: inc.location,
+        period: inc.period,
+        highlights: inc.highlights.length > 0 ? inc.highlights : [""],
+      });
+    }
+  }
+
+  return merged;
+}
+
+/**
+ * Merges a structured AI interview patch into the user's current CvDocument without destroying
+ * existing populated fields or sections that were not discussed in the interview.
+ */
+export function mergeInterviewPatchIntoCv(
+  currentDoc: CvDocument,
+  patch: InterviewDraftPatch
+): CvDocument {
+  const safeEmail = sanitizeOptionalEmail(patch.contact?.email);
+  const safeLinkedin = sanitizeOptionalUrl(patch.contact?.linkedin);
+  const safePortfolio = sanitizeOptionalUrl(patch.contact?.portfolio);
+
+  const nextContact = {
+    email: safeEmail || currentDoc.contact.email,
+    phone: patch.contact?.phone?.trim() || currentDoc.contact.phone,
+    location: patch.contact?.location?.trim() || currentDoc.contact.location,
+    linkedin: safeLinkedin || currentDoc.contact.linkedin || "",
+    portfolio: safePortfolio || currentDoc.contact.portfolio || "",
+  };
+
+  const nextExperiences = patch.experiences
+    ? mergeExperiences(currentDoc.experiences, patch.experiences)
+    : currentDoc.experiences;
+
+  const nextProjects = patch.projects
+    ? mergeProjects(currentDoc.projects ?? [], patch.projects)
+    : (currentDoc.projects ?? []);
+
+  const nextEducations = patch.educations
+    ? mergeEducations(currentDoc.educations, patch.educations)
+    : currentDoc.educations;
+
+  const nextOrganizations = patch.organizations
+    ? mergeOrganizations(currentDoc.organizations, patch.organizations)
+    : currentDoc.organizations;
+
+  const nextSkills =
+    patch.skills && patch.skills.length > 0
+      ? mergeUniqueStrings(currentDoc.skills, patch.skills, 40)
+      : currentDoc.skills;
+
+  const nextCertifications =
+    patch.certifications && patch.certifications.length > 0
+      ? mergeUniqueStrings(currentDoc.certifications, patch.certifications, 20)
+      : currentDoc.certifications;
+
+  // Automatically unhide sections that the user explicitly filled during the interview
+  const hiddenSet = new Set(currentDoc.hiddenSections ?? []);
+  if (patch.summary?.trim()) hiddenSet.delete("summary");
+  if (patch.experiences && patch.experiences.length > 0) hiddenSet.delete("experiences");
+  if (patch.projects && patch.projects.length > 0) hiddenSet.delete("projects");
+  if (patch.educations && patch.educations.length > 0) hiddenSet.delete("educations");
+  if (patch.organizations && patch.organizations.length > 0) hiddenSet.delete("organizations");
+  if (patch.skills && patch.skills.length > 0) hiddenSet.delete("skills");
+  if (patch.certifications && patch.certifications.length > 0) hiddenSet.delete("certifications");
+
+  return {
+    ...currentDoc,
+    templateId: "harvard",
+    fullName: patch.fullName?.trim() || currentDoc.fullName,
+    headline: patch.headline?.trim() || currentDoc.headline,
+    contact: nextContact,
+    summary: patch.summary?.trim() || currentDoc.summary,
+    experiences: nextExperiences,
+    projects: nextProjects,
+    educations: nextEducations,
+    organizations: nextOrganizations,
+    skills: nextSkills,
+    certifications: nextCertifications,
+    hiddenSections: Array.from(hiddenSet),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Generates human-readable Indonesian summary items describing what will be filled or updated
+ * when the user clicks "Terapkan ke Lembar CV".
+ */
+export function summarizeInterviewPatch(patch: InterviewDraftPatch): InterviewChangeSummaryItem[] {
+  const items: InterviewChangeSummaryItem[] = [];
+
+  const profileParts = [
+    patch.fullName?.trim() ? `Nama: ${patch.fullName.trim()}` : null,
+    patch.headline?.trim() ? `Headline: ${patch.headline.trim()}` : null,
+  ].filter(Boolean);
+  if (profileParts.length > 0) {
+    items.push({ section: "Identitas", detail: profileParts.join(" · ") });
+  }
+
+  if (patch.contact) {
+    const filledContacts = [
+      patch.contact.location?.trim() ? "Lokasi" : null,
+      patch.contact.phone?.trim() ? "Telepon" : null,
+      sanitizeOptionalEmail(patch.contact.email) ? "Email" : null,
+      sanitizeOptionalUrl(patch.contact.linkedin) ? "LinkedIn" : null,
+      sanitizeOptionalUrl(patch.contact.portfolio) ? "Portofolio" : null,
+    ].filter(Boolean);
+    if (filledContacts.length > 0) {
+      items.push({ section: "Kontak", detail: filledContacts.join(", ") });
+    }
+  }
+
+  if (patch.summary?.trim()) {
+    items.push({ section: "Ringkasan Profil", detail: "Diperbarui dari hasil wawancara" });
+  }
+
+  const expCount = (patch.experiences ?? []).filter((e) =>
+    Boolean(e.company || e.role || e.highlights.length > 0)
+  ).length;
+  if (expCount > 0) {
+    items.push({ section: "Pengalaman Kerja", detail: `${expCount} entri disusun` });
+  }
+
+  const projCount = (patch.projects ?? []).filter((p) =>
+    Boolean(p.name || p.role || p.highlights.length > 0)
+  ).length;
+  if (projCount > 0) {
+    items.push({ section: "Proyek", detail: `${projCount} proyek disusun` });
+  }
+
+  const eduCount = (patch.educations ?? []).filter((e) =>
+    Boolean(e.institution || e.degree || e.fieldOfStudy)
+  ).length;
+  if (eduCount > 0) {
+    items.push({ section: "Pendidikan", detail: `${eduCount} riwayat pendidikan` });
+  }
+
+  const orgCount = (patch.organizations ?? []).filter((o) =>
+    Boolean(o.organization || o.role || o.highlights.length > 0)
+  ).length;
+  if (orgCount > 0) {
+    items.push({ section: "Organisasi", detail: `${orgCount} entri disusun` });
+  }
+
+  if ((patch.skills ?? []).length > 0) {
+    items.push({ section: "Keahlian", detail: `${patch.skills!.length} keahlian ditambahkan` });
+  }
+
+  if ((patch.certifications ?? []).length > 0) {
+    items.push({
+      section: "Sertifikasi",
+      detail: `${patch.certifications!.length} sertifikasi ditambahkan`,
+    });
+  }
+
+  return items;
+}
