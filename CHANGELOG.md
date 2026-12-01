@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-02
+
 ### Fixed
 
 - **Client-Side `/wawancara` StrictMode Auto-Start Race & Abort Cleanup (`AiInterviewStudio`, `POST /api/ai/interview`):** Fixed an infinite loading spinner triggered on client-side navigation from `/` → `/wawancara` under React 19 Strict Mode by attaching an `AbortController` and resetting `startedOnceRef` when cleanup interrupts an in-flight mount, while forwarding `request.signal` on `/api/ai/interview` and permissively sanitizing partially typed draft contact emails/URLs so mid-edit drafts never fail with `HTTP 400`.
@@ -124,7 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/nawawwow/aksara-cv/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/nawawwow/aksara-cv/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/nawawwow/aksara-cv/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/nawawwow/aksara-cv/compare/v1.5.0...v1.6.0
