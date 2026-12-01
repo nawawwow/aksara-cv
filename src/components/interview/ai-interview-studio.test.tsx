@@ -99,8 +99,9 @@ describe("AiInterviewStudio (/wawancara)", () => {
       "Tahap 1/6 · Profil & Target Peran"
     );
 
-    // 2. Reply to first question
+    // 2. Reply to first question (cursor should auto-focus composer after initial AI response)
     const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
+    expect(input).toHaveFocus();
     fireEvent.change(input, {
       target: { value: "Nama saya Sinta Larasati, melamar Data Analyst." },
     });
@@ -114,18 +115,24 @@ describe("AiInterviewStudio (/wawancara)", () => {
     expect(screen.getByTestId("interview-stage-indicator")).toHaveTextContent(
       "Tahap 2/6 · Pengalaman Kerja"
     );
+    // Focus automatically returns to chat composer after AI finishes responding
+    expect(input).toHaveFocus();
 
-    // 3. Click Lewati chip to skip current topic
-    fireEvent.click(screen.getByRole("button", { name: /^Lewati$/i }));
+    // 3. Click Lewati chip to skip current topic; focus should return to composer after AI responds
+    const skipBtn = screen.getByRole("button", { name: /^Lewati$/i });
+    skipBtn.focus();
+    fireEvent.click(skipBtn);
     await waitFor(() => {
       expect(screen.getByText(/latar belakang pendidikan terakhir Anda/i)).toBeInTheDocument();
     });
+    expect(input).toHaveFocus();
 
-    // 4. Finalize & view summary card
+    // 4. Finalize & view summary card (composer is disabled, should not steal focus)
     fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Draf CV Siap Diterapkan/i })).toBeInTheDocument();
     });
+    expect(input).not.toHaveFocus();
 
     // User can also choose Lanjut Edit di Chat, then re-finalize — here we test direct apply
     fireEvent.click(screen.getByRole("button", { name: /Terapkan ke Lembar CV/i }));

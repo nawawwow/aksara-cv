@@ -483,6 +483,7 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(page.getByText(/Siapa nama lengkap Anda dan posisi target/i)).toBeVisible();
 
     const replyBox = page.getByLabel("Balas pertanyaan wawancara AI");
+    await expect(replyBox).toBeFocused();
     await replyBox.fill("Saya Citra Anggraini, melamar Frontend Engineer.");
     await page.getByRole("button", { name: "Kirim jawaban" }).click();
 
@@ -490,6 +491,7 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
       page.getByText(/Keahlian teknis utama apa yang paling Anda kuasai/i)
     ).toBeVisible();
     await expect(page.getByTestId("interview-stage-indicator")).toContainText("Tahap 6/6");
+    await expect(replyBox).toBeFocused();
 
     // Finalize and apply to CV
     await page.getByRole("button", { name: /Selesai & Susun CV/i }).click();
