@@ -574,9 +574,11 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(replyBox).toBeFocused();
     expect(ttsRequests).toHaveLength(2);
 
-    // Finalize and apply to CV (finalize card must also fire zero TTS requests)
+    // Finalize and apply to CV (finalize card displays ATS score preview and fires zero TTS requests)
     await page.getByRole("button", { name: /Selesai & Susun CV/i }).click();
     await expect(page.getByRole("heading", { name: /Draf CV Siap Diterapkan/i })).toBeVisible();
+    await expect(page.getByTestId("interview-ats-preview")).toBeVisible();
+    await expect(page.getByTestId("interview-ats-score-badge")).toContainText("/100");
     expect(ttsRequests).toHaveLength(2);
     await page.getByRole("button", { name: /Terapkan ke Lembar CV/i }).click();
 

@@ -13,12 +13,12 @@ const GEMINI_INTERACTIONS_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/interactions";
 
 const perIpLimiter = createSlidingWindowRateLimiter({
-  limit: 120,
+  limit: 240,
   windowMs: 10 * 60_000,
 });
 
 const globalBurstLimiter = createSlidingWindowRateLimiter({
-  limit: 600,
+  limit: 1200,
   windowMs: 10 * 60_000,
 });
 

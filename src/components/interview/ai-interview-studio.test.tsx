@@ -82,6 +82,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
     resetTtsMutedPreference();
     useCvStore.setState({
       document: createEmptyCvDraft(),
+      jobDescription: "",
       hasHydrated: true,
       history: { past: [], future: [], lastRecordedAt: 0, lastSignature: null },
     });
@@ -138,9 +139,40 @@ describe("AiInterviewStudio (/wawancara)", () => {
       {
         summaryMessage: "Profil CV Sinta sudah tersusun rapi dan siap diterapkan.",
         highlights: ["Identitas Sinta Larasati", "Keahlian utama"],
+        targetJobDescription: "Dicari Data Analyst menguasai SQL, Tableau, dan Excel.",
         patch: {
           fullName: "Sinta Larasati",
           headline: "Data Analyst · SQL & Tableau",
+          contact: {
+            email: "sinta.larasati@example.id",
+            phone: "+62 812-3456-7890",
+            location: "Jakarta",
+          },
+          summary:
+            "Data Analyst berpengalaman membangun dashboard SQL dan Tableau untuk mendukung keputusan bisnis harian.",
+          experiences: [
+            {
+              company: "PT Data Cerdas",
+              role: "Data Analyst",
+              location: "Jakarta",
+              period: "Jan 2024 - Sekarang",
+              highlights: [
+                "Menganalisis 150 ribu transaksi bulanan menggunakan SQL dan memangkas waktu pelaporan 40%.",
+                "Membangun 12 dashboard Tableau interaktif yang digunakan oleh 35 manajer operasional.",
+              ],
+            },
+          ],
+          educations: [
+            {
+              institution: "Universitas Indonesia",
+              degree: "S1",
+              fieldOfStudy: "Statistika",
+              location: "Depok",
+              period: "2019 - 2023",
+              gpa: "3.82/4.00",
+              highlights: [],
+            },
+          ],
           skills: ["SQL", "Tableau", "Excel"],
         },
       },
@@ -240,7 +272,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
     });
     expect(ttsSpokenTexts).toHaveLength(6);
 
-    // 4. Finalize & view summary card (must NOT invoke /api/ai/tts)
+    // 4. Finalize & view summary card with deterministic ATS Score preview (must NOT invoke /api/ai/tts)
     fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
     await waitFor(() => {
       expect(
@@ -249,12 +281,19 @@ describe("AiInterviewStudio (/wawancara)", () => {
     });
     expect(input).not.toHaveFocus();
     expect(ttsSpokenTexts).toHaveLength(6);
+    expect(screen.getByTestId("interview-ats-preview")).toBeInTheDocument();
+    expect(screen.getByTestId("interview-ats-score-badge")).toHaveTextContent(
+      /^(9[0-9]|100)\/100$/
+    );
 
-    // Apply to CV cleanly with 1-step Undo support
+    // Apply to CV cleanly with 1-step Undo support and sync extracted target JD into store
     fireEvent.click(screen.getByRole("button", { name: /Terapkan ke Lembar CV/i }));
 
     expect(useCvStore.getState().document.fullName).toBe("Sinta Larasati");
     expect(useCvStore.getState().document.skills).toEqual(["SQL", "Tableau", "Excel"]);
+    expect(useCvStore.getState().jobDescription).toBe(
+      "Dicari Data Analyst menguasai SQL, Tableau, dan Excel."
+    );
     expect(useCvStore.getState().canUndo()).toBe(true);
     expect(window.sessionStorage.getItem("aksara-cv:interview-session-v1")).toBeNull();
     expect(pushMock).toHaveBeenCalledWith("/");
@@ -263,20 +302,21 @@ describe("AiInterviewStudio (/wawancara)", () => {
     expect(useCvStore.getState().document.fullName).toBe("");
   });
 
-  it("hard-disconnects TTS on mute: aborts in-flight fetch, immediately reveals remaining bubbles, and makes zero /api/ai/tts calls on subsequent turns", async () => {
+  it("hard-disconnects TTS on mute: aborts all concurrent prefetched fetches, immediately reveals remaining bubbles, and makes zero /api/ai/tts calls on subsequent turns", async () => {
     setupAudioAndUrlMocks({ autoEndMs: 5 });
 
     let interviewCalls = 0;
     let ttsCalls = 0;
-    let inFlightTtsSignal: AbortSignal | undefined;
+    const inFlightSignals: AbortSignal[] = [];
 
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/api/ai/tts") {
         ttsCalls += 1;
-        inFlightTtsSignal = init?.signal ?? undefined;
+        const sig = init?.signal;
+        if (sig) inFlightSignals.push(sig);
         return new Promise<Response>((_resolve, reject) => {
-          inFlightTtsSignal?.addEventListener("abort", () => {
+          sig?.addEventListener("abort", () => {
             const abortErr = new Error("Aborted");
             abortErr.name = "AbortError";
             reject(abortErr);
@@ -295,6 +335,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
               stage: "profile",
               stageIndex: 1,
               stageLabel: "Profil & Target Peran",
+              topicKey: "profile:intro",
               readyToFinalize: false,
             }),
             { status: 200, headers: { "Content-Type": "application/json" } }
@@ -311,6 +352,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
             stage: "profile",
             stageIndex: 1,
             stageLabel: "Profil & Target Peran",
+            topicKey: "profile:role",
             readyToFinalize: false,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
@@ -321,23 +363,24 @@ describe("AiInterviewStudio (/wawancara)", () => {
 
     render(<AiInterviewStudio />);
 
-    // Waiting for Bubble 1 TTS synthesis: typing indicator shows and 0 bubbles rendered yet
+    // Parallel prefetch fires TTS for BOTH Turn 1 bubbles concurrently at t=0
     await waitFor(() => {
-      expect(ttsCalls).toBe(1);
+      expect(ttsCalls).toBe(2);
     });
     expect(screen.getByTestId("ai-typing-indicator")).toBeInTheDocument();
     expect(screen.queryAllByTestId("assistant-bubble")).toHaveLength(0);
 
-    // Click Mute mid-turn: immediately aborts in-flight TTS, persists mute, reveals ALL bubbles
+    // Click Mute mid-turn: immediately aborts ALL parallel in-flight fetches, persists mute, reveals ALL bubbles
     const muteBtn = screen.getByTestId("interview-tts-mute-button");
     fireEvent.click(muteBtn);
 
-    expect(inFlightTtsSignal?.aborted).toBe(true);
+    expect(inFlightSignals).toHaveLength(2);
+    expect(inFlightSignals.every((s) => s.aborted)).toBe(true);
     expect(muteBtn).toHaveAttribute("aria-pressed", "true");
     expect(window.localStorage.getItem(INTERVIEW_TTS_MUTED_STORAGE_KEY)).toBe("true");
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
     expect(screen.getByText("Nama panggilan kamu siapa?")).toBeInTheDocument();
-    expect(ttsCalls).toBe(1);
+    expect(ttsCalls).toBe(2);
 
     // Send Turn 2 while muted: text reveals cleanly with ZERO new /api/ai/tts requests
     const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
@@ -350,12 +393,12 @@ describe("AiInterviewStudio (/wawancara)", () => {
       },
       { timeout: 3000 }
     );
-    expect(ttsCalls).toBe(1);
+    expect(ttsCalls).toBe(2);
 
     // Unmuting does not replay old bubbles
     fireEvent.click(muteBtn);
     expect(muteBtn).toHaveAttribute("aria-pressed", "false");
-    expect(ttsCalls).toBe(1);
+    expect(ttsCalls).toBe(2);
   });
 
   it("persists multi-bubble conversation in sessionStorage across remount and shows honest Retry error when API returns 503", async () => {

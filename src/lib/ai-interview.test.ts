@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "./cv-fixtures";
 import {
+  buildAtsRubricPromptBlock,
   buildCvContextSummary,
   escapeXmlTagContent,
   getMessageBubbles,
+  interviewFinalizeResponseSchema,
   interviewRequestSchema,
   interviewTurnResponseSchema,
   MAX_INTERVIEW_MESSAGES,
+  MAX_PROBES_PER_TOPIC,
   mergeInterviewPatchIntoCv,
   summarizeInterviewPatch,
   type InterviewDraftPatch,
@@ -153,7 +156,16 @@ describe("ai-interview domain helpers", () => {
     expect(merged.hiddenSections).not.toContain("projects");
   });
 
-  it("validates multi-bubble turn responses, probe counts, and rejects requests exceeding the 60-message cap", () => {
+  it("validates multi-bubble turn responses, per-entry topicKey, ATS rubric block, and 120-message cap", () => {
+    expect(MAX_INTERVIEW_MESSAGES).toBe(120);
+    expect(MAX_PROBES_PER_TOPIC).toBe(5);
+
+    const rubricId = buildAtsRubricPromptBlock("id");
+    expect(rubricId).toContain("mengintegrasikan");
+    expect(rubricId).toContain("Kelengkapan (30 poin");
+    const rubricEn = buildAtsRubricPromptBlock("en");
+    expect(rubricEn).toContain("engineered");
+
     const turnParsed = interviewTurnResponseSchema.safeParse({
       bubbles: [
         "Wah, menarik banget tuh pengalamanmu di PT Langit Digital.",
@@ -165,9 +177,18 @@ describe("ai-interview domain helpers", () => {
       stage: "experiences",
       stageIndex: 2,
       stageLabel: "Pengalaman Kerja",
+      topicKey: "exp:pt-langit-digital",
       readyToFinalize: false,
     });
     expect(turnParsed.success).toBe(true);
+
+    const finalizeParsed = interviewFinalizeResponseSchema.safeParse({
+      summaryMessage: "Profil CV kamu siap diterapkan.",
+      highlights: ["Identitas lengkap", "Pengalaman bermetrik"],
+      targetJobDescription: "Dicari Full-Stack Engineer Next.js TypeScript",
+      patch: { fullName: "Bagas" },
+    });
+    expect(finalizeParsed.success).toBe(true);
 
     expect(
       getMessageBubbles({
@@ -187,15 +208,19 @@ describe("ai-interview domain helpers", () => {
     const validReq = interviewRequestSchema.safeParse({
       action: "chat",
       currentDocument: createEmptyCvDraft(),
+      jobDescription: "Backend Engineer Go PostgreSQL",
       messages: [
         { role: "assistant", content: "Halo!", bubbles: ["Halo!", "Nama kamu siapa?"] },
         { role: "user", content: "Bagas" },
       ],
-      currentTopicProbeCount: 1,
+      currentTopicKey: "exp:pt-langit",
+      currentTopicProbeCount: 3,
     });
     expect(validReq.success).toBe(true);
     if (validReq.success) {
-      expect(validReq.data.currentTopicProbeCount).toBe(1);
+      expect(validReq.data.currentTopicProbeCount).toBe(3);
+      expect(validReq.data.currentTopicKey).toBe("exp:pt-langit");
+      expect(validReq.data.jobDescription).toBe("Backend Engineer Go PostgreSQL");
     }
 
     const tooMany = Array.from({ length: MAX_INTERVIEW_MESSAGES + 1 }, (_, i) => ({
