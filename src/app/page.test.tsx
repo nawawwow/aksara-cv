@@ -9,6 +9,9 @@ describe("HomePage (/)", () => {
 
     expect(container.querySelector("#aksara-a4-editor-sheet")).not.toBeNull();
     expect(screen.getByLabelText("Nama Lengkap")).toBeInTheDocument();
+    expect(screen.getAllByText("Professional Summary").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Work Experience").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("button", { name: /^EN$/i })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: /Unduh PDF/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Unduh DOCX/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Skor ATS/i })).toBeInTheDocument();

@@ -821,18 +821,6 @@ export function DocsHeaderBar({
               >
                 <button
                   type="button"
-                  aria-pressed={cvDoc.cvLocale === "id"}
-                  onClick={() => setLocale("id")}
-                  className={`min-h-[30px] rounded-[3px] px-2.5 text-[12px] font-semibold transition-colors ${
-                    cvDoc.cvLocale === "id"
-                      ? "bg-primary text-on-primary"
-                      : "text-secondary hover:text-primary"
-                  }`}
-                >
-                  ID
-                </button>
-                <button
-                  type="button"
                   aria-pressed={cvDoc.cvLocale === "en"}
                   onClick={() => setLocale("en")}
                   className={`min-h-[30px] rounded-[3px] px-2.5 text-[12px] font-semibold transition-colors ${
@@ -842,6 +830,18 @@ export function DocsHeaderBar({
                   }`}
                 >
                   EN
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={cvDoc.cvLocale === "id"}
+                  onClick={() => setLocale("id")}
+                  className={`min-h-[30px] rounded-[3px] px-2.5 text-[12px] font-semibold transition-colors ${
+                    cvDoc.cvLocale === "id"
+                      ? "bg-primary text-on-primary"
+                      : "text-secondary hover:text-primary"
+                  }`}
+                >
+                  ID
                 </button>
               </div>
             </div>

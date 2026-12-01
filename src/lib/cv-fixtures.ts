@@ -1,4 +1,4 @@
-import type { CvDocument } from "./cv-schema";
+import { DEFAULT_CV_LOCALE, type CvDocument } from "./cv-schema";
 
 /**
  * Creates a ready-to-fill guided Pure Harvard CV draft with pre-scaffolded empty blocks
@@ -11,7 +11,7 @@ export function createEmptyCvDraft(overrides: Partial<CvDocument> = {}): CvDocum
     id: seed,
     draftTitle: "CV Harvard Baru",
     updatedAt: now,
-    cvLocale: "id",
+    cvLocale: DEFAULT_CV_LOCALE,
     hiddenSections: [],
     fullName: "",
     headline: "",
