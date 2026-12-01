@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { cvDocumentSchema, normalizeLegacyCvInput } from "@/lib/cv-schema";
 import { buildCvDocxBuffer, sanitizeDownloadFilename } from "@/lib/docx-builder";
 import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
+
+export const runtime = "nodejs";
 
 const MAX_DOCX_PAYLOAD_BYTES = 512 * 1024;
 
@@ -15,19 +18,6 @@ const docxPerIpLimiter = createSlidingWindowRateLimiter({
  */
 export function resetDocxRateLimiter(): void {
   docxPerIpLimiter.reset();
-}
-
-function getClientIp(request: Request): string {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
-
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
-    if (first) return first;
-  }
-
-  return "unknown";
 }
 
 function toSafeIndonesianValidationMessage(rawMessage: string | undefined): string {

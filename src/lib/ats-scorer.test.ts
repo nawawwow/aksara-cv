@@ -3,6 +3,7 @@ import {
   INDONESIAN_ACTION_VERBS,
   evaluateAtsScore,
   extractKeywordsFromJobDescription,
+  getAtsScoreVariant,
 } from "./ats-scorer";
 import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "./cv-fixtures";
 
@@ -141,5 +142,18 @@ describe("evaluateAtsScore", () => {
     };
     const weakResult = evaluateAtsScore(weakCv);
     expect(weakResult.breakdown.actionVerbs).toBe(0);
+  });
+
+  it("maps ATS score thresholds consistently via getAtsScoreVariant and filters 'membutuhkan' stopword", () => {
+    expect(getAtsScoreVariant(80)).toBe("pass");
+    expect(getAtsScoreVariant(79)).toBe("warn");
+    expect(getAtsScoreVariant(60)).toBe("warn");
+    expect(getAtsScoreVariant(59)).toBe("error");
+
+    const kws = extractKeywordsFromJobDescription(
+      "Perusahaan membutuhkan Backend Engineer yang menguasai PostgreSQL dan Docker"
+    );
+    expect(kws).not.toContain("membutuhkan");
+    expect(kws).toContain("PostgreSQL");
   });
 });

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
@@ -478,5 +479,63 @@ describe("AiInterviewStudio (/wawancara)", () => {
     ).toBeInTheDocument();
     expect(interviewCalls).toBe(2);
     expect(ttsCalls).toBe(2);
+  });
+
+  it("completes initial auto-start cleanly under React StrictMode double-mount when store is already hydrated", async () => {
+    window.localStorage.setItem(INTERVIEW_TTS_MUTED_STORAGE_KEY, "true");
+    let abortedCalls = 0;
+
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      const signal = init?.signal;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(
+            new Response(
+              JSON.stringify({
+                bubbles: [
+                  "Halo! Selamat datang di sesi wawancara AksaraCV.",
+                  "Boleh kenalan dulu, nama lengkap kamu siapa?",
+                ],
+                reply:
+                  "Halo! Selamat datang di sesi wawancara AksaraCV.\n\nBoleh kenalan dulu, nama lengkap kamu siapa?",
+                intent: "rapport",
+                stage: "profile",
+                stageIndex: 1,
+                stageLabel: "Profil & Target Peran",
+                topicKey: "profile:intro",
+                readyToFinalize: false,
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            )
+          );
+        }, 25);
+
+        signal?.addEventListener("abort", () => {
+          abortedCalls += 1;
+          clearTimeout(timer);
+          const err = new Error("Aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <StrictMode>
+        <AiInterviewStudio />
+      </StrictMode>
+    );
+
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText(/Boleh kenalan dulu, nama lengkap kamu siapa/i)
+        ).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+    expect(abortedCalls).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
   });
 });

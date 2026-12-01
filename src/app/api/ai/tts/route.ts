@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const MAX_TTS_BODY_BYTES = 4 * 1024;
 const GEMINI_TTS_TIMEOUT_MS = 20_000;
@@ -53,17 +55,14 @@ export function resetTtsRateLimiter(): void {
   globalBurstLimiter.reset();
 }
 
-function getClientIp(request: Request): string {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+class UpstreamHttpError extends Error {
+  readonly status: number;
 
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
-    if (first) return first;
+  constructor(status: number) {
+    super(`Gemini TTS HTTP ${status}`);
+    this.name = "UpstreamHttpError";
+    this.status = status;
   }
-
-  return "unknown";
 }
 
 function logTtsTelemetry(params: {
@@ -72,6 +71,7 @@ function logTtsTelemetry(params: {
   chars: number;
   bytes: number;
   rateLimited: boolean;
+  upstreamStatus?: number;
 }): void {
   console.info(
     JSON.stringify({
@@ -282,7 +282,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
 
     if (!upstreamResponse.ok) {
-      throw new Error(`Gemini TTS HTTP ${upstreamResponse.status}`);
+      throw new UpstreamHttpError(upstreamResponse.status);
     }
 
     const payload = (await upstreamResponse.json()) as GeminiInteractionResponse;
@@ -314,21 +314,29 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
   } catch (error) {
     const isAbort = error instanceof Error && error.name === "AbortError";
-    const status = isAbort ? 504 : 502;
+    const upstreamStatus = error instanceof UpstreamHttpError ? error.status : undefined;
+    const isUpstreamQuota = upstreamStatus === 429;
+    const status = isAbort ? 504 : isUpstreamQuota ? 429 : 502;
     logTtsTelemetry({
       status,
       durationMs: Date.now() - startedAt,
       chars: charCount,
       bytes: 0,
-      rateLimited: false,
+      rateLimited: isUpstreamQuota,
+      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
     });
     return NextResponse.json(
       {
         error: isAbort
           ? "Layanan suara AI membutuhkan waktu terlalu lama."
-          : "Layanan suara AI sedang sibuk atau mengalami gangguan sementara.",
+          : isUpstreamQuota
+            ? "Kuota layanan suara AI sementara tercapai. Percakapan tetap berjalan dalam mode teks."
+            : "Layanan suara AI sedang sibuk atau mengalami gangguan sementara.",
       },
-      { status }
+      {
+        status,
+        ...(isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
+      }
     );
   } finally {
     clearTimeout(timer);

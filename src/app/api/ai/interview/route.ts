@@ -17,10 +17,17 @@ import {
   type InterviewTurnIntent,
   type InterviewTurnResponse,
 } from "@/lib/ai-interview";
-import { normalizeLegacyCvInput, type CvDocument, type CvLocale } from "@/lib/cv-schema";
+import {
+  normalizeLegacyCvInput,
+  toSafeHref,
+  type CvDocument,
+  type CvLocale,
+} from "@/lib/cv-schema";
 import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const MAX_INTERVIEW_BODY_BYTES = 256 * 1024;
 const GEMINI_TURN_TIMEOUT_MS = 30_000;
@@ -45,17 +52,56 @@ export function resetInterviewRateLimiter(): void {
   globalBurstLimiter.reset();
 }
 
-function getClientIp(request: Request): string {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+class UpstreamHttpError extends Error {
+  readonly status: number;
 
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
-    if (first) return first;
+  constructor(status: number) {
+    super(`Gemini HTTP ${status}`);
+    this.name = "UpstreamHttpError";
+    this.status = status;
+  }
+}
+
+/**
+ * Permissively clears partially typed/invalid draft contact email or URLs from the editor snapshot
+ * before interviewRequestSchema validation so users can enter /wawancara mid-edit without HTTP 400.
+ */
+function sanitizeDraftDocumentForInterviewContext(rawDoc: unknown): unknown {
+  const normalized = normalizeLegacyCvInput(rawDoc);
+  if (!normalized || typeof normalized !== "object") return normalized;
+
+  const docRecord = normalized as Record<string, unknown>;
+  if (!docRecord.contact || typeof docRecord.contact !== "object") {
+    return docRecord;
   }
 
-  return "unknown";
+  const contact = { ...(docRecord.contact as Record<string, unknown>) };
+  if (
+    typeof contact.email === "string" &&
+    contact.email.trim() !== "" &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())
+  ) {
+    contact.email = "";
+  }
+  if (
+    typeof contact.linkedin === "string" &&
+    contact.linkedin.trim() !== "" &&
+    !toSafeHref(contact.linkedin)
+  ) {
+    contact.linkedin = "";
+  }
+  if (
+    typeof contact.portfolio === "string" &&
+    contact.portfolio.trim() !== "" &&
+    !toSafeHref(contact.portfolio)
+  ) {
+    contact.portfolio = "";
+  }
+
+  return {
+    ...docRecord,
+    contact,
+  };
 }
 
 function logInterviewTelemetry(params: {
@@ -63,6 +109,7 @@ function logInterviewTelemetry(params: {
   status: number;
   durationMs: number;
   rateLimited: boolean;
+  upstreamStatus?: number;
 }): void {
   console.info(
     JSON.stringify({
@@ -344,6 +391,7 @@ async function callGeminiStructuredJson(params: {
   temperature: number;
   isFinalize?: boolean;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<unknown> {
   const {
     apiKey,
@@ -353,8 +401,17 @@ async function callGeminiStructuredJson(params: {
     temperature,
     isFinalize = false,
     timeoutMs = GEMINI_TURN_TIMEOUT_MS,
+    signal,
   } = params;
   const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -383,7 +440,7 @@ async function callGeminiStructuredJson(params: {
     });
 
     if (!response.ok) {
-      throw new Error(`Gemini HTTP ${response.status}`);
+      throw new UpstreamHttpError(response.status);
     }
 
     const payload = (await response.json()) as {
@@ -397,6 +454,7 @@ async function callGeminiStructuredJson(params: {
     return JSON.parse(rawText) as unknown;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onParentAbort);
   }
 }
 
@@ -618,7 +676,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     parsedJson && typeof parsedJson === "object"
       ? {
           ...(parsedJson as Record<string, unknown>),
-          currentDocument: normalizeLegacyCvInput(
+          currentDocument: sanitizeDraftDocumentForInterviewContext(
             (parsedJson as { currentDocument?: unknown }).currentDocument
           ),
         }
@@ -691,6 +749,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         temperature: 0.2,
         isFinalize: true,
         timeoutMs: GEMINI_FINALIZE_TIMEOUT_MS,
+        signal: request.signal,
       });
       const result = normalizeFinalizeOutput(rawModelJson);
 
@@ -724,6 +783,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       temperature: 0.4,
       isFinalize: false,
       timeoutMs: GEMINI_TURN_TIMEOUT_MS,
+      signal: request.signal,
     });
     const result = normalizeTurnOutput(rawModelJson);
 
@@ -739,20 +799,28 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
   } catch (error) {
     const isAbort = error instanceof Error && error.name === "AbortError";
-    const status = isAbort ? 504 : 502;
+    const upstreamStatus = error instanceof UpstreamHttpError ? error.status : undefined;
+    const isUpstreamQuota = upstreamStatus === 429;
+    const status = isAbort ? 504 : isUpstreamQuota ? 429 : 502;
     logInterviewTelemetry({
       action: actionLabel,
       status,
       durationMs: Date.now() - startedAt,
-      rateLimited: false,
+      rateLimited: isUpstreamQuota,
+      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
     });
     return NextResponse.json(
       {
         error: isAbort
           ? "Layanan Wawancara AI membutuhkan waktu terlalu lama. Silakan klik Coba Lagi."
-          : "Layanan Wawancara AI sedang sibuk atau mengalami gangguan sementara. Silakan klik Coba Lagi.",
+          : isUpstreamQuota
+            ? "Kuota sementara layanan Wawancara AI sedang penuh. Silakan tunggu sebentar lalu klik Coba Lagi."
+            : "Layanan Wawancara AI sedang sibuk atau mengalami gangguan sementara. Silakan klik Coba Lagi.",
       },
-      { status }
+      {
+        status,
+        ...(isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
+      }
     );
   }
 }

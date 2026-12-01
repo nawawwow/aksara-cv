@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST, resetTtsRateLimiter } from "./route";
+import { maxDuration, POST, resetTtsRateLimiter } from "./route";
 
 describe("POST /api/ai/tts", () => {
   const originalGeminiKey = process.env.GEMINI_API_KEY;
@@ -186,5 +186,29 @@ describe("POST /api/ai/tts", () => {
 
     expect(lastStatus).toBe(429);
     expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("propagates upstream Gemini 429 quota limits as HTTP 429 and exports maxDuration=60", async () => {
+    expect(maxDuration).toBe(60);
+    process.env.GEMINI_API_KEY = "test-server-key";
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(new Response('{"error":{"code":"too_many_requests"}}', { status: 429 }))
+    );
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/ai/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.2.0.9" },
+        body: JSON.stringify({ text: "Halo, tes kuota suara." }),
+      })
+    );
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/Kuota layanan suara AI/i);
   });
 });

@@ -699,4 +699,25 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     fireEvent.click(screen.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i }));
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Nama Lama");
   });
+
+  it("exposes an accessible H1 landmark on / and blocks background canvas zoom shortcuts while ExportFilenameDialog is open", () => {
+    useCvStore.getState().loadSample("sample-software-engineer", { skipHistory: true });
+    render(<CvEditorWorkspace />);
+
+    const srHeading = screen.getByRole("heading", {
+      level: 1,
+      name: /AksaraCV — Editor CV Harvard ATS/i,
+    });
+    expect(srHeading).toBeInTheDocument();
+
+    const zoomViewport = screen.getByTestId("a4-zoom-viewport");
+    const zoomBefore = zoomViewport.getAttribute("data-zoom-percent");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Unduh PDF$/i }));
+    expect(screen.getByRole("dialog", { name: /Unduh Dokumen PDF/i })).toBeInTheDocument();
+
+    // Ctrl+- must NOT zoom the background A4 sheet while ExportFilenameDialog is open
+    fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+    expect(zoomViewport.getAttribute("data-zoom-percent")).toBe(zoomBefore);
+  });
 });

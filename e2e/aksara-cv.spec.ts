@@ -420,7 +420,6 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
 
-    let callIndex = 0;
     const ttsRequests: string[] = [];
 
     // Minimal valid 24kHz mono 16-bit PCM WAV (50ms silence) so Chromium <audio> plays and fires onended cleanly
@@ -453,7 +452,6 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
 
     await page.route("**/api/ai/interview", async (route) => {
       const reqBody = route.request().postDataJSON() as { action?: string };
-      callIndex += 1;
 
       if (reqBody.action === "finalize") {
         await route.fulfill({
@@ -472,7 +470,7 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
         return;
       }
 
-      if (callIndex === 1) {
+      if (reqBody.action === "start") {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -531,10 +529,12 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     }
     await fab.click();
 
-    await expect(page).toHaveURL(/\/wawancara$/);
+    await expect(page).toHaveURL(/\/wawancara$/, { timeout: 15_000 });
     await expect(page.getByRole("link", { name: /Kembali/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Unduh PDF/i })).toBeHidden();
-    await expect(page.getByText(/Biar lebih akrab, nama lengkap kamu siapa/i)).toBeVisible();
+    await expect(page.getByText(/Biar lebih akrab, nama lengkap kamu siapa/i)).toBeVisible({
+      timeout: 10_000,
+    });
     await expect(page.getByTestId("assistant-bubble")).toHaveCount(2);
     // Unmuted default: sequential per-bubble TTS called once per bubble (2 calls)
     expect(ttsRequests).toHaveLength(2);

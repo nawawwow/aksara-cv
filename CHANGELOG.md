@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Client-Side `/wawancara` StrictMode Auto-Start Race & Abort Cleanup (`AiInterviewStudio`, `POST /api/ai/interview`):** Fixed an infinite loading spinner triggered on client-side navigation from `/` → `/wawancara` under React 19 Strict Mode by attaching an `AbortController` and resetting `startedOnceRef` when cleanup interrupts an in-flight mount, while forwarding `request.signal` on `/api/ai/interview` and permissively sanitizing partially typed draft contact emails/URLs so mid-edit drafts never fail with `HTTP 400`.
+- **AI Serverless Timeouts & Upstream `429` Quota Handling (`POST /api/ai/import-cv`, `/api/ai/interview`, `/api/ai/tts`, `useInterviewTts`):** Exported `maxDuration = 60` on all AI route handlers (raising `GEMINI_IMPORT_TIMEOUT_MS` to `55s`), propagated upstream Gemini `429` quota errors as `HTTP 429` with `upstreamStatus` telemetry logging instead of masking them as `502`, and added session-level TTS `429` cooldown backoff (while keeping TTS unmuted by default) so exhausted daily quotas fall back smoothly to text pacing without repeating failing TTS requests.
+- **Responsive Header Layout (`360px` Mobile & `1024px` Laptop) & WCAG 2.2 AA Polish (`DocsHeaderBar`, `MobileNavDrawer`, `CvImportModal`, `ExportFilenameDialog`, `CvEditorWorkspace`, `useCanvasZoom`):** Eliminated `+11px` mobile horizontal overflow at `360×740`, prevented Tier 2 toolbar wrapping at `1024×768` (`114px` single row), added an accessible `sr-only` `<h1>` landmark on `/`, blocked background `Ctrl +/-/0` zoom shortcuts while any dialog is open, raised mobile modal/drawer interactive buttons to `44×44px`, unified ATS badge color thresholds (`>= 80` / `>= 60`) via shared `getAtsScoreVariant`, defined `--color-placeholder`, guarded dropzone `onDragLeave` child flicker, added `/wawancara` to `sitemap.ts`, retired unused `src/lib/cv-text-extractor.ts`, moved `pdfjs-dist` to `devDependencies`, and patched the `cross-spawn` dev advisory.
+
 ## [1.7.0] - 2026-12-02
 
 ### Added

@@ -73,20 +73,23 @@ function safeRevokeObjectUrl(url: string | null): void {
 }
 
 export type FetchBubbleAudioResult =
-  { status: "ok"; url: string } | { status: "muted" | "aborted" | "error" };
+  { status: "ok"; url: string } | { status: "muted" | "aborted" | "rate_limited" | "error" };
 
 export type PlayAudioResult = "ended" | "stopped" | "autoplay_blocked" | "error";
 
 /**
  * Manages Gemini 3.8 Flash TTS audio synthesis and playback for /wawancara.
- * Supports concurrent per-turn prefetching via a shared sequence AbortController
- * while enforcing a hard service disconnect when muted (zero /api/ai/tts calls).
+ * Stays unmuted by default, supports concurrent per-turn prefetching via a shared sequence
+ * AbortController, activates a session cooldown when upstream returns HTTP 429 quota limits,
+ * and enforces a hard service disconnect when muted (zero /api/ai/tts calls).
  */
 export function useInterviewTts() {
   const isMuted = useSyncExternalStore(subscribeTtsMuted, readTtsMutedSnapshot, () => false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isQuotaLimited, setIsQuotaLimited] = useState(false);
 
   const generationRef = useRef(0);
+  const quotaLimitedRef = useRef(false);
   const sequenceAbortRef = useRef<AbortController | null>(null);
   const pendingObjectUrlsRef = useRef<Set<string>>(new Set());
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -148,6 +151,11 @@ export function useInterviewTts() {
     return generationRef.current === generation;
   }, []);
 
+  const resetQuotaCooldown = useCallback(() => {
+    quotaLimitedRef.current = false;
+    setIsQuotaLimited(false);
+  }, []);
+
   const toggleMute = useCallback(
     (onMuted?: () => void): boolean => {
       const nextMuted = !readTtsMutedSnapshot();
@@ -155,6 +163,10 @@ export function useInterviewTts() {
       if (nextMuted) {
         stopPlayback();
         onMuted?.();
+      } else {
+        // Explicit user unmute clears any earlier session quota cooldown so voice can retry
+        quotaLimitedRef.current = false;
+        setIsQuotaLimited(false);
       }
       return nextMuted;
     },
@@ -166,6 +178,9 @@ export function useInterviewTts() {
       const trimmed = text.trim();
       if (!trimmed || readTtsMutedSnapshot()) {
         return { status: "muted" };
+      }
+      if (quotaLimitedRef.current) {
+        return { status: "rate_limited" };
       }
       if (generationRef.current !== generation) {
         return { status: "aborted" };
@@ -190,6 +205,11 @@ export function useInterviewTts() {
         }
         if (generationRef.current !== generation) {
           return { status: "aborted" };
+        }
+        if (response.status === 429) {
+          quotaLimitedRef.current = true;
+          setIsQuotaLimited(true);
+          return { status: "rate_limited" };
         }
         if (!response.ok) {
           return { status: "error" };
@@ -279,7 +299,9 @@ export function useInterviewTts() {
   return {
     isMuted,
     isSpeaking,
+    isQuotaLimited,
     toggleMute,
+    resetQuotaCooldown,
     beginSequence,
     stopPlayback,
     isGenerationCurrent,

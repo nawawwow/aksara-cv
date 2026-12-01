@@ -128,7 +128,7 @@ function ExportFilenameDialogInner({
             disabled={submitting}
             onClick={onCancel}
             aria-label="Tutup dialog nama file"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary disabled:opacity-40"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary disabled:opacity-40 sm:h-9 sm:w-9"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -151,7 +151,7 @@ function ExportFilenameDialogInner({
               onChange={(e) => setFilename(e.target.value)}
               placeholder={defaultFilename}
               maxLength={80}
-              className="placeholder:text-placeholder min-h-[42px] min-w-0 flex-1 bg-transparent px-3 text-[13.5px] font-medium text-primary focus:outline-none disabled:opacity-60"
+              className="min-h-[42px] min-w-0 flex-1 bg-transparent px-3 text-[13.5px] font-medium text-primary placeholder:text-placeholder focus:outline-none disabled:opacity-60"
             />
             <span className="inline-flex shrink-0 items-center border-l border-outline bg-neutral px-3 font-mono text-[12px] font-semibold text-secondary select-none">
               {copy.extension}

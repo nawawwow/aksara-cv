@@ -40,10 +40,16 @@ AksaraCV uses the **Next.js 16 App Router** with clear boundaries between the in
 ```mermaid
 flowchart LR
     User["Job Seeker (Mobile / Desktop)"] --> Editor["Inline Pure Harvard A4 Studio (/)"]
+    User --> Interview["Distraction-Free AI Interview (/wawancara)"]
     Editor --> Zoom["Actual-Fit 794px Canvas & Zoom Engine"]
     Editor --> Store["Single-Document Store (Zustand + IndexedDB)"]
+    Interview --> Store
     Editor --> ATS["Slide-Over ATS Drawer & JD Matcher"]
     Editor --> Sample["Read-Only Sample Preview Modal"]
+    Editor --> ImportModal["PDF / DOCX Import Modal"]
+    ImportModal --> ImportAPI["POST /api/ai/import-cv (Gemini 4 / Mammoth)"]
+    Interview --> InterviewAPI["POST /api/ai/interview (Gemini 4 Career Coach)"]
+    Interview --> TtsAPI["POST /api/ai/tts (Gemini 3.8 Flash TTS)"]
     Editor --> PdfAPI["POST /api/export/pdf (PDFKit Vector Builder)"]
     Editor --> DocxAPI["POST /api/export/docx (OOXML Builder)"]
     Editor --> PrintMirror["Semantic Print Mirror (#aksara-a4-print-sheet)"]
@@ -72,14 +78,15 @@ aksara-cv/
 ├── playwright.config.ts       # Playwright runner configuration
 ├── vitest.config.mts          # Vitest ESM unit/integration test configuration
 └── src/
-    ├── app/                   # App Router entry (/ editor, icon.svg, legacy redirects, robots/sitemap)
-    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, opt-in /api/ai/rewrite)
+    ├── app/                   # App Router entry (/ editor, /wawancara interview, icon.svg, legacy redirects, robots/sitemap)
+    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, /api/ai/interview, /api/ai/tts, /api/ai/import-cv, opt-in /api/ai/rewrite)
     ├── components/
     │   ├── ats/               # ATS score gauge & JD keyword gap diagnostics
-    │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, drawers, modals & toast
+    │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, import modal, drawers, modals & toast
+    │   ├── interview/         # Distraction-free /wawancara AI Career Coach & parallel-prefetch TTS hook
     │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
     │   └── ui/                # Editorial UI primitives (Button, Input, AtsBadge, DossierCard)
-    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, pdf-builder, docx-builder, export-pdf, rate-limit)
+    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, ai-interview, ai-import, pdf-builder, docx-builder, export-pdf, rate-limit, request-ip)
     ├── store/                 # Single-document Zustand store & IndexedDB/localStorage/memory adapter
     └── styles/                # Tailwind CSS v4 tokens, inline field cues & @media print rules
 ```
@@ -122,8 +129,8 @@ Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Co
 | `NEXT_PUBLIC_APP_URL` | Canonical base URL for OpenGraph, `robots.txt`, and `sitemap.xml` | `string` | `http://localhost:3000` | Yes |
 | `NEXT_PUBLIC_DEFAULT_LOCALE` | Default UI and CV header locale (`id` for Bahasa Indonesia) | `string` | `id` | Yes |
 | `NEXT_PUBLIC_ENABLE_AI` | Opt-in toggle for AI Co-Writer UI & `/api/ai/rewrite` (`true` to enable; held off by default in `v1.0.0`) | `boolean` | `false` | No |
-| `GEMINI_API_KEY` | Optional server-side Google Gemini API key powering `/api/ai/interview`, `/api/ai/tts` (active by default), and opt-in `/api/ai/rewrite` | `string` | `""` | No |
-| `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/interview` (defaults to `gemini-4-hydrogen`) and `/api/ai/rewrite` | `string` | `gemini-4-hydrogen` | No |
+| `GEMINI_API_KEY` | Optional server-side Google Gemini API key powering `/api/ai/interview`, `/api/ai/tts`, `/api/ai/import-cv` (active by default), and opt-in `/api/ai/rewrite` | `string` | `""` | No |
+| `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/interview`, `/api/ai/import-cv` (defaults to `gemini-4-hydrogen`), and `/api/ai/rewrite` | `string` | `gemini-4-hydrogen` | No |
 | `AI_TTS_MODEL_NAME` | Target Gemini TTS model identifier used by `/api/ai/tts` via Interactions API | `string` | `gemini-3.8-flash-tts` | No |
 | `AI_TTS_VOICE` | Prebuilt studio voice name used by `/api/ai/tts` | `string` | `Sulafat` | No |
 | `NEXT_ALLOWED_DEV_ORIGINS` | Optional comma-separated extra dev hostnames/IPs allowed for Next.js 16 HMR | `string` | `""` | No |
@@ -186,7 +193,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (19 files, 92 tests)
+# Run the complete Vitest suite (25 files, 124 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks

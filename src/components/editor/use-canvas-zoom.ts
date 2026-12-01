@@ -54,9 +54,9 @@ export interface CanvasZoomState {
  */
 export function useCanvasZoom(
   stageRef: RefObject<HTMLElement | null>,
-  options: { paddingPx?: number; enableShortcuts?: boolean } = {}
+  options: { paddingPx?: number; enableShortcuts?: boolean; ignoreWhenDialogOpen?: boolean } = {}
 ): CanvasZoomState {
-  const { paddingPx = 32, enableShortcuts = false } = options;
+  const { paddingPx = 32, enableShortcuts = false, ignoreWhenDialogOpen = false } = options;
   const [mode, setMode] = useState<ZoomMode>("fit");
   const [fitZoom, setFitZoom] = useState(1);
   const [manualZoom, setManualZoomState] = useState(1);
@@ -107,6 +107,9 @@ export function useCanvasZoom(
     if (!enableShortcuts || typeof window === "undefined") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
+      if (ignoreWhenDialogOpen && document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
       if (event.key === "=" || event.key === "+") {
         event.preventDefault();
         zoomIn();
@@ -120,7 +123,7 @@ export function useCanvasZoom(
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enableShortcuts, zoomIn, zoomOut, setFitMode]);
+  }, [enableShortcuts, ignoreWhenDialogOpen, zoomIn, zoomOut, setFitMode]);
 
   return {
     mode,

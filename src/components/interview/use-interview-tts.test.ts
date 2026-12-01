@@ -191,4 +191,39 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     await expect(p2).resolves.toEqual({ status: "muted" });
     await expect(p3).resolves.toEqual({ status: "muted" });
   });
+
+  it("activates session cooldown on HTTP 429 so subsequent turns skip /api/ai/tts until reset or explicit unmute", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: "Kuota tercapai" }), { status: 429 })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useInterviewTts());
+    expect(result.current.isMuted).toBe(false);
+    expect(result.current.isQuotaLimited).toBe(false);
+
+    const gen1 = result.current.beginSequence();
+    let res1: unknown;
+    await act(async () => {
+      res1 = await result.current.fetchBubbleAudio("Bubble pertama", gen1);
+    });
+    expect(res1).toEqual({ status: "rate_limited" });
+    expect(result.current.isQuotaLimited).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Subsequent turn must skip /api/ai/tts completely (0 extra fetches) while keeping mute preference unmuted
+    const gen2 = result.current.beginSequence();
+    const res2 = await result.current.fetchBubbleAudio("Bubble kedua", gen2);
+    expect(res2).toEqual({ status: "rate_limited" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.isMuted).toBe(false);
+
+    // Explicitly resetting quota cooldown allows voice requests again
+    act(() => {
+      result.current.resetQuotaCooldown();
+    });
+    expect(result.current.isQuotaLimited).toBe(false);
+  });
 });
