@@ -45,7 +45,7 @@ describe("POST /api/ai/interview", () => {
     expect(body.error).toMatch(/GEMINI_API_KEY/i);
   });
 
-  it("returns a single structured interview question on start/chat using gemini-2.5-flash", async () => {
+  it("returns a single structured interview question on start/chat using gemini-4-hydrogen by default", async () => {
     process.env.GEMINI_API_KEY = "test-server-key";
 
     const fetchMock = vi.fn().mockResolvedValue(
@@ -99,14 +99,21 @@ describe("POST /api/ai/interview", () => {
     expect(body.readyToFinalize).toBe(false);
     expect(body.reply).toContain("nama lengkap");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-2.5-flash:generateContent");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-4-hydrogen:generateContent");
+    const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      generationConfig?: {
+        temperature?: number;
+        thinkingConfig?: { thinkingLevel?: string; thinkingBudget?: number };
+      };
+    };
+    expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(sentPayload.generationConfig?.temperature).toBeUndefined();
   });
 
-  it("synthesizes a structured non-destructive CvDocument patch on finalize", async () => {
+  it("adapts thinkingConfig for Gemini 3.5 Flash-Lite and legacy Gemini 2.5 Flash overrides", async () => {
     process.env.GEMINI_API_KEY = "test-server-key";
 
-    vi.stubGlobal(
-      "fetch",
+    const makeOkFetch = () =>
       vi.fn().mockResolvedValue(
         new Response(
           JSON.stringify({
@@ -116,26 +123,9 @@ describe("POST /api/ai/interview", () => {
                   parts: [
                     {
                       text: JSON.stringify({
-                        summaryMessage:
-                          "Profil Anda sudah tersusun rapi dan siap diterapkan ke lembar CV Harvard.",
-                        highlights: [
-                          "Identitas: Nadia Putri — Product Designer",
-                          "Pengalaman: 1 posisi di PT Ruang Karya",
-                        ],
-                        patch: {
-                          fullName: "Nadia Putri",
-                          headline: "Product Designer · Design Systems",
-                          experiences: [
-                            {
-                              company: "PT Ruang Karya",
-                              role: "UI/UX Designer",
-                              location: "Jakarta",
-                              period: "2023 – Sekarang",
-                              highlights: ["Merancang sistem komponen Figma untuk 3 aplikasi web."],
-                            },
-                          ],
-                          skills: ["Figma", "Design Systems", "Usability Testing"],
-                        },
+                        reply: "Boleh sebutkan nama lengkap Anda?",
+                        stage: "profile",
+                        readyToFinalize: false,
                       }),
                     },
                   ],
@@ -145,8 +135,119 @@ describe("POST /api/ai/interview", () => {
           }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         )
+      );
+
+    // Gemini 3.5 Flash-Lite -> thinkingLevel: MINIMAL, no temperature
+    process.env.AI_MODEL_NAME = "gemini-3.5-flash-lite";
+    const fetch35 = makeOkFetch();
+    vi.stubGlobal("fetch", fetch35);
+    const res35 = await POST(
+      new Request("http://localhost:3000/api/ai/interview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.21" },
+        body: JSON.stringify({
+          action: "start",
+          currentDocument: createEmptyCvDraft(),
+          messages: [],
+        }),
+      })
+    );
+    expect(res35.status).toBe(200);
+    const payload35 = JSON.parse(String(fetch35.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      generationConfig?: { temperature?: number; thinkingConfig?: Record<string, unknown> };
+    };
+    expect(payload35.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "MINIMAL" });
+    expect(payload35.generationConfig?.temperature).toBeUndefined();
+
+    // Legacy Gemini 2.5 Flash -> thinkingBudget: 0 + temperature
+    process.env.AI_MODEL_NAME = "gemini-2.5-flash";
+    const fetch25 = makeOkFetch();
+    vi.stubGlobal("fetch", fetch25);
+    const res25 = await POST(
+      new Request("http://localhost:3000/api/ai/interview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.22" },
+        body: JSON.stringify({
+          action: "start",
+          currentDocument: createEmptyCvDraft(),
+          messages: [],
+        }),
+      })
+    );
+    expect(res25.status).toBe(200);
+    const payload25 = JSON.parse(String(fetch25.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      generationConfig?: { temperature?: number; thinkingConfig?: Record<string, unknown> };
+    };
+    expect(payload25.generationConfig?.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(payload25.generationConfig?.temperature).toBe(0.4);
+  });
+
+  it("synthesizes a structured non-destructive CvDocument patch on finalize and cleans blank array artifacts", async () => {
+    process.env.GEMINI_API_KEY = "test-server-key";
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      summaryMessage:
+                        "Profil Anda sudah tersusun rapi dan siap diterapkan ke lembar CV Harvard.",
+                      highlights: [
+                        "Identitas: Nadia Putri — Product Designer",
+                        "   ",
+                        "Pengalaman: 1 posisi di PT Ruang Karya",
+                      ],
+                      patch: {
+                        fullName: "Nadia Putri",
+                        headline: "Product Designer · Design Systems",
+                        contact: {
+                          email: "nadia@example.com",
+                          phone: "",
+                          location: "Jakarta",
+                          linkedin: "",
+                          portfolio: "",
+                        },
+                        summary: "",
+                        experiences: [
+                          {
+                            company: "PT Ruang Karya",
+                            role: "UI/UX Designer",
+                            location: "Jakarta",
+                            period: "2023 – Sekarang",
+                            highlights: [
+                              "Merancang sistem komponen Figma untuk 3 aplikasi web.",
+                              "",
+                            ],
+                          },
+                          {
+                            company: "",
+                            role: "",
+                            location: "",
+                            period: "",
+                            highlights: [""],
+                          },
+                        ],
+                        projects: [],
+                        educations: [],
+                        organizations: [],
+                        skills: ["Figma", "", "Design Systems", "Usability Testing"],
+                        certifications: ["   "],
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
       )
     );
+    vi.stubGlobal("fetch", fetchMock);
 
     const request = new Request("http://localhost:3000/api/ai/interview", {
       method: "POST",
@@ -169,11 +270,45 @@ describe("POST /api/ai/interview", () => {
     const body = (await response.json()) as {
       summaryMessage: string;
       highlights: string[];
-      patch: { fullName?: string; skills?: string[] };
+      patch: {
+        fullName?: string;
+        experiences?: Array<{ company: string; highlights: string[] }>;
+        skills?: string[];
+        certifications?: string[];
+      };
     };
     expect(body.patch.fullName).toBe("Nadia Putri");
+    expect(body.patch.experiences).toHaveLength(1);
+    expect(body.patch.experiences?.[0]?.highlights).toEqual([
+      "Merancang sistem komponen Figma untuk 3 aplikasi web.",
+    ]);
     expect(body.patch.skills).toEqual(["Figma", "Design Systems", "Usability Testing"]);
+    expect(body.patch.certifications).toEqual([]);
     expect(body.highlights).toHaveLength(2);
+
+    const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      generationConfig?: {
+        thinkingConfig?: { thinkingLevel?: string };
+        responseSchema?: {
+          properties?: {
+            patch?: { required?: string[] };
+          };
+        };
+      };
+    };
+    expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(sentPayload.generationConfig?.responseSchema?.properties?.patch?.required).toEqual([
+      "fullName",
+      "headline",
+      "contact",
+      "summary",
+      "experiences",
+      "projects",
+      "educations",
+      "organizations",
+      "skills",
+      "certifications",
+    ]);
   });
 
   it("rejects finalize without any user messages (400) and oversized payloads (413)", async () => {
