@@ -2,7 +2,7 @@
 
 > **Google Docs-style Pure Harvard ATS CV studio berbahasa Indonesia berbasis Next.js — gratis tanpa paywall saat unduh PDF & DOCX, dengan lembaran A4 actual-fit multi-halaman, skor ATS live, dan kenyamanan penuh di HP maupun desktop.**
 
-[![Version](https://img.shields.io/badge/Version-1.2.1-111827?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.3.0-111827?style=flat-square)](./CHANGELOG.md)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-0D6E4F?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-0D6E4F?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
@@ -182,7 +182,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (19 files, 91 tests)
+# Run the complete Vitest suite (19 files, 92 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks
