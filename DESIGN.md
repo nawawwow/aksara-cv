@@ -156,9 +156,9 @@ Typographic roles strictly separate **document ink** from **studio interface chr
 
 ## Layout
 
-- **Desktop Studio (`>= 768px`)**: Sticky 2-tier Google Docs header (`DocsHeaderBar`: brand + DOCX/PDF CTAs on Tier 1; Undo/Redo, File menu with direct PDF/DOCX/JSON actions, Sample Preview, Section Toggles/Ordering, ID/EN Locale, Page Counter, ATS Drawer pill, and a Google Docs-style collapsible Tier 1 chevron toggle (`Ctrl+Shift+F`) on Tier 2) above a centered, horizontally scrollable stage hosting stacked `794×1123px` A4 sheets separated by a `28px` gap.
-- **Mobile Studio (`< 768px`)**: Ultra-slim `56px` single-row sticky top bar (`44px` touch targets: Hamburger menu, inline document title, ATS score pill, and `Unduh ▾` dropdown) backed by a slide-over left `MobileNavDrawer` holding secondary tools.
-- **Actual-Fit Canvas & Zoom**: The A4 sheet never reflows responsively into narrow mobile columns. Instead, `useCanvasZoom` computes a `Math.floor`-bounded Fit-to-Width scale (`45%` on `390px`, `41%` on `360px`, capped at `100%` on desktop) paired with a floating bottom-right `ZoomControls` pill (`-`, `%` preset popover, `+`, `Pas Layar`).
+- **Desktop Studio (`>= 768px`)**: Sticky 2-tier Google Docs header (`DocsHeaderBar`: brand + DOCX/PDF CTAs on Tier 1; Undo/Redo, compact Google Docs Zoom dropdown (`100% ▾`), File menu with direct PDF/DOCX/JSON actions, Sample Preview, Section Toggles/Ordering, ID/EN Locale, Page Counter, ATS Drawer pill, and collapsible Tier 1 chevron toggle (`Ctrl+Shift+F`) on Tier 2) above a centered, horizontally scrollable stage hosting stacked `794×1123px` A4 sheets separated by a `28px` gap.
+- **Mobile Studio (`< 768px`)**: Ultra-slim `56px` single-row sticky top bar (`44px` touch targets: Hamburger menu, AksaraCV brand, ATS score pill, and `Unduh ▾` dropdown) backed by a slide-over left `MobileNavDrawer` holding Undo/Redo, mobile A4 Zoom controls, File actions, Sample Previews, and Section Ordering.
+- **Actual-Fit Canvas, Zoom & Distraction-Free AI Interview (`/wawancara`)**: The A4 sheet never reflows responsively into narrow mobile columns. `useCanvasZoom` computes a `Math.floor`-bounded Fit-to-Width scale (`45%` on `390px`, `41%` on `360px`, capped at `100%` on desktop), controlled via the Tier 2 desktop dropdown (`Ctrl +`, `Ctrl -`, `Ctrl 0`) and `MobileNavDrawer` (while `SamplePreviewModal` retains its own floating `ZoomControls`). The bottom-right floating slot hosts a calm editorial `InterviewFab` pill (`#111827`, `44px`, emerald `Sparkles` icon, `no-print`) that opens the distraction-free `/wawancara` conversational studio (ultra-thin `← Kembali` + stage indicator strip, centered chat viewport, and focused reply composer).
 - **Zero-Height Floating Entry Controls**: Entry toolbars (`+ Poin`, `↑`, `↓`, `Hapus`) and bullet delete controls float out-of-flow on hover/focus (`>= 24×24px` at 100% zoom) and apply inverse-scale compensation below `75%` zoom so mobile tap targets stay `>= 24px` without distorting live A4 pagination.
 
 ## Elevation & Depth
@@ -168,7 +168,7 @@ Hierarchy relies on **tonal paper layering and `1px` architectural borders** rat
 - **Desk Canvas (`0dp`)**: `{colors.surface-subtle}` (`#F3F1EC`).
 - **Sticky Navigation Chrome (`1dp`)**: `{colors.surface}` with `1px solid {colors.outline}` bottom border and subtle `0 1px 4px rgba(17, 24, 39, 0.04)` shadow.
 - **Physical A4 Paper Sheets (`2dp`)**: `{colors.surface}` with `1px solid {colors.outline}` and crisp bond-paper elevation (`0 6px 28px rgba(17, 24, 39, 0.08), 0 1px 4px rgba(17, 24, 39, 0.05)`).
-- **Floating Overlays (`3dp`)**: `ZoomControls` pill (`z-30`), slide-over drawers & `SamplePreviewModal` (`z-50`), `ErrorToast` (`z-50`), and destructive `ConfirmDialog` (`z-60`).
+- **Floating Overlays (`3dp`)**: `InterviewFab` pill (`z-30`), `SamplePreviewModal` `ZoomControls`, slide-over drawers & `SamplePreviewModal` (`z-50`), `ErrorToast` (`z-50`, `bottom-20` on mobile to clear `InterviewFab`), and destructive `ConfirmDialog` (`z-60`).
 
 ## Shapes
 
