@@ -152,18 +152,6 @@ export function MobileNavDrawer({
             >
               <button
                 type="button"
-                aria-pressed={document.cvLocale === "id"}
-                onClick={() => onLocaleChange("id")}
-                className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
-                  document.cvLocale === "id"
-                    ? "bg-primary text-on-primary"
-                    : "text-secondary hover:text-primary"
-                }`}
-              >
-                ID
-              </button>
-              <button
-                type="button"
                 aria-pressed={document.cvLocale === "en"}
                 onClick={() => onLocaleChange("en")}
                 className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
@@ -173,6 +161,18 @@ export function MobileNavDrawer({
                 }`}
               >
                 EN
+              </button>
+              <button
+                type="button"
+                aria-pressed={document.cvLocale === "id"}
+                onClick={() => onLocaleChange("id")}
+                className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
+                  document.cvLocale === "id"
+                    ? "bg-primary text-on-primary"
+                    : "text-secondary hover:text-primary"
+                }`}
+              >
+                ID
               </button>
             </div>
           </div>

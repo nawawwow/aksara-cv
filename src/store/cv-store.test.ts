@@ -63,9 +63,10 @@ describe("useCvStore Pure Harvard single-document management", () => {
     );
   });
 
-  it("starts with one ready-to-fill guided Pure Harvard CV document", () => {
+  it("starts with one ready-to-fill guided Pure Harvard CV document defaulting to English locale", () => {
     const doc = store.getState().document;
     expect(doc.templateId).toBe("harvard");
+    expect(doc.cvLocale).toBe("en");
     expect(doc.fullName).toBe("");
     expect(doc.experiences.length).toBe(1);
     expect(doc.projects.length).toBe(1);
@@ -83,13 +84,13 @@ describe("useCvStore Pure Harvard single-document management", () => {
     expect(store.getState().loadSample("non-existent-sample")).toBe(false);
   });
 
-  it("toggles section visibility and refreshes updatedAt on updates", () => {
+  it("toggles section visibility, switches cvLocale, and refreshes updatedAt on updates", () => {
     const before = store.getState().document.updatedAt;
-    store.getState().updateDocument({ fullName: "Siti Rahmawati", cvLocale: "en" });
+    store.getState().updateDocument({ fullName: "Siti Rahmawati", cvLocale: "id" });
 
     const after = store.getState().document;
     expect(after.fullName).toBe("Siti Rahmawati");
-    expect(after.cvLocale).toBe("en");
+    expect(after.cvLocale).toBe("id");
     expect(after.updatedAt).not.toBe("");
     expect(typeof before).toBe("string");
 
@@ -164,6 +165,56 @@ describe("useCvStore Pure Harvard single-document management", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(migratedStore.getState().document.fullName).toBe("Draft Aktif B");
     expect(migratedStore.getState().jobDescription).toBe("Backend Engineer");
+  });
+
+  it("migrates untouched v3 blank sheets to English locale while preserving populated v3 Indonesian CVs", async () => {
+    // 1. Untouched blank v3 sheet with legacy "id" default -> upgraded to "en"
+    const blankStorage = createAksaraStorage({
+      indexedDbFactory: undefined,
+      localStorageRef: window.localStorage,
+    });
+    const blankV3Doc = {
+      ...SAMPLE_CV_DRAFTS[0]!,
+      id: "aksara-cv-document",
+      cvLocale: "id" as const,
+      fullName: "",
+      headline: "",
+      summary: "",
+      contact: { email: "", phone: "", location: "", linkedin: "", portfolio: "" },
+      experiences: [],
+      projects: [],
+      educations: [],
+      organizations: [],
+      skills: [],
+      certifications: [],
+    };
+    await blankStorage.setItem(
+      "aksara-cv-store-v1",
+      JSON.stringify({ state: { document: blankV3Doc, jobDescription: "" }, version: 3 })
+    );
+    const blankMigrated = createCvStore(blankStorage);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(blankMigrated.getState().document.cvLocale).toBe("en");
+
+    // 2. Populated v3 Indonesian CV -> strictly preserves "id"
+    window.localStorage.clear();
+    const populatedStorage = createAksaraStorage({
+      indexedDbFactory: undefined,
+      localStorageRef: window.localStorage,
+    });
+    const populatedV3Doc = {
+      ...structuredClone(SAMPLE_CV_DRAFTS[0]!),
+      id: "aksara-cv-document",
+      cvLocale: "id" as const,
+    };
+    await populatedStorage.setItem(
+      "aksara-cv-store-v1",
+      JSON.stringify({ state: { document: populatedV3Doc, jobDescription: "" }, version: 3 })
+    );
+    const populatedMigrated = createCvStore(populatedStorage);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(populatedMigrated.getState().document.cvLocale).toBe("id");
+    expect(populatedMigrated.getState().document.fullName).toBe(SAMPLE_CV_DRAFTS[0]!.fullName);
   });
 
   it("coalesces rapid typing within 600ms, separates field/structural changes, and recovers blank reset via undo", () => {

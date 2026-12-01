@@ -34,6 +34,7 @@ const optionalSafeUrlSchema = z
 
 export const templateIdSchema = z.literal("harvard");
 export const cvLocaleSchema = z.enum(["id", "en"]);
+export const DEFAULT_CV_LOCALE = "en" as const;
 
 export const CV_SECTION_KEYS = [
   "summary",

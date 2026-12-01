@@ -11,6 +11,7 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
 
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("lang", "id");
+    await expect(page.getByRole("region", { name: "Work Experience" })).toBeVisible();
     await expect(page.getByLabel("Judul dokumen draf CV")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Draf \(/i })).toHaveCount(0);
 

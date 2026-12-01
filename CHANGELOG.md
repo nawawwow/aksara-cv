@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Default CV Document Locale Set to English (`DEFAULT_CV_LOCALE`, `createEmptyCvDraft`, `useCvStore`, `DocsHeaderBar`, `MobileNavDrawer`):** Changed the default blank Pure Harvard CV sheet locale from `ID` to `EN` (English section headings such as _Professional Summary_, _Work Experience_, _Education_, and English inline placeholders) while keeping all application UI chrome in Bahasa Indonesia, ordered the locale toggle as `EN | ID`, and added a safe `v3 → v4` IndexedDB store migration that upgrades untouched blank sheets to `EN` without modifying `cvLocale` on existing populated user CVs.
+
 ## [1.8.0] - 2026-12-02
 
 ### Added

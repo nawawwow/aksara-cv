@@ -130,7 +130,8 @@ describe("POST /api/ai/interview", () => {
     expect(promptText).toContain("<current_topic_probe_count>1</current_topic_probe_count>");
     expect(promptText).toContain("Dicari Full-Stack Engineer menguasai Next.js dan Docker");
     expect(promptText).toContain("RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV");
-    expect(promptText).toContain("mengintegrasikan");
+    expect(promptText).toContain("Bahasa CV: English");
+    expect(promptText).toContain("engineered");
     expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
     expect(sentPayload.generationConfig?.temperature).toBeUndefined();
     expect(sentPayload.generationConfig?.responseSchema?.required).toEqual([

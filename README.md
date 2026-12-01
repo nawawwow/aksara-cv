@@ -132,7 +132,7 @@ Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Co
 | Variable | Description | Type | Default | Required |
 | :--- | :--- | :--- | :--- | :--- |
 | `NEXT_PUBLIC_APP_URL` | Canonical base URL for OpenGraph, `robots.txt`, and `sitemap.xml` | `string` | `http://localhost:3000` | Yes |
-| `NEXT_PUBLIC_DEFAULT_LOCALE` | Default UI and CV header locale (`id` for Bahasa Indonesia) | `string` | `id` | Yes |
+| `NEXT_PUBLIC_DEFAULT_LOCALE` | Default CV document header & placeholder locale (`en` for English, `id` for Bahasa Indonesia; UI remains Bahasa Indonesia) | `string` | `en` | Yes |
 | `NEXT_PUBLIC_ENABLE_AI` | Opt-in toggle for AI Co-Writer UI & `/api/ai/rewrite` (`true` to enable; held off by default in `v1.0.0`) | `boolean` | `false` | No |
 | `GEMINI_API_KEY` | Optional server-side Google Gemini API key powering `/api/ai/interview`, `/api/ai/tts`, `/api/ai/import-cv` (active by default), and opt-in `/api/ai/rewrite` | `string` | `""` | No |
 | `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/interview`, `/api/ai/import-cv` (defaults to `gemini-4-hydrogen`), and `/api/ai/rewrite` | `string` | `gemini-4-hydrogen` | No |
@@ -198,7 +198,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (25 files, 126 tests)
+# Run the complete Vitest suite (25 files, 127 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks

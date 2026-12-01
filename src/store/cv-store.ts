@@ -3,8 +3,10 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { createEmptyCvDraft, getSampleCvById } from "@/lib/cv-fixtures";
 import {
   CV_SECTION_KEYS,
+  DEFAULT_CV_LOCALE,
   cvDocumentSchema,
   getOrderedSectionKeys,
+  hasMeaningfulCvContent,
   isDefaultSectionOrder,
   normalizeLegacyCvInput,
   type CvDocument,
@@ -470,19 +472,26 @@ export function createCvStore(
       }),
       {
         name: "aksara-cv-store-v1",
-        version: 3,
+        version: 4,
         storage: createJSONStorage(() => storage),
         partialize: (state) => ({
           document: state.document,
           jobDescription: state.jobDescription,
         }),
-        migrate: (persistedState) => {
+        migrate: (persistedState, persistedVersion) => {
           const raw =
             persistedState && typeof persistedState === "object"
               ? (persistedState as { jobDescription?: unknown })
               : {};
+          const migratedDoc = migrateSingleDocument(persistedState);
+          // Upgrade untouched blank sheets saved under v1–v3 to the English CV default
+          // without altering cvLocale on any document that already has user-entered content.
+          const document =
+            persistedVersion < 4 && !hasMeaningfulCvContent(migratedDoc)
+              ? { ...migratedDoc, cvLocale: DEFAULT_CV_LOCALE }
+              : migratedDoc;
           return {
-            document: migrateSingleDocument(persistedState),
+            document,
             jobDescription: typeof raw.jobDescription === "string" ? raw.jobDescription : "",
           } as CvStoreState;
         },
