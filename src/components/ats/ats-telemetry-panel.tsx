@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { AtsBadge, DossierCard, Textarea } from "@/components/ui";
-import { evaluateAtsScore, type AtsSeverity } from "@/lib/ats-scorer";
+import { evaluateAtsScore, getAtsScoreVariant, type AtsSeverity } from "@/lib/ats-scorer";
 import type { CvDocument } from "@/lib/cv-schema";
 
 export interface AtsTelemetryPanelProps {
@@ -24,12 +24,6 @@ const BREAKDOWN_ITEMS: Array<{
   { key: "keywordMatch", label: "Kata Kunci", max: 25 },
   { key: "formatting", label: "Format ATS", max: 10 },
 ];
-
-function getScoreVariant(score: number): "pass" | "warn" | "error" {
-  if (score >= 75) return "pass";
-  if (score >= 50) return "warn";
-  return "error";
-}
 
 function getWarningStyle(severity: AtsSeverity): string {
   if (severity === "error") return "border-error/40 bg-error/5 text-error";
@@ -56,7 +50,9 @@ export function AtsTelemetryPanel({
     <DossierCard
       title={title}
       description="Penilaian deterministik di browser Anda — data CV tetap privat."
-      action={<AtsBadge variant={getScoreVariant(result.score)}>ATS {result.score}/100</AtsBadge>}
+      action={
+        <AtsBadge variant={getAtsScoreVariant(result.score)}>ATS {result.score}/100</AtsBadge>
+      }
     >
       <div className="space-y-5">
         <div

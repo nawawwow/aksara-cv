@@ -27,7 +27,7 @@ import {
   type ImportCvApiResponse,
   type ImportCvFileType,
 } from "@/lib/ai-import";
-import { evaluateAtsScore } from "@/lib/ats-scorer";
+import { evaluateAtsScore, getAtsScoreVariant } from "@/lib/ats-scorer";
 import type { CvDocument } from "@/lib/cv-schema";
 import { useDialogA11y } from "./use-dialog-a11y";
 
@@ -235,7 +235,7 @@ function CvImportModalInner({
             type="button"
             onClick={handleClose}
             aria-label="Tutup dialog impor CV"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary sm:h-9 sm:w-9"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -263,6 +263,7 @@ function CvImportModalInner({
               }}
               onDragLeave={(e) => {
                 e.preventDefault();
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
                 setIsDraggingOver(false);
               }}
               onDrop={handleDrop}
@@ -318,7 +319,7 @@ function CvImportModalInner({
                   abortInFlight();
                   setState({ phase: "idle" });
                 }}
-                className="mt-2 min-h-[40px] px-4 text-[12.5px]"
+                className="mt-2 min-h-[44px] px-4 text-[12.5px]"
               >
                 Batalkan
               </Button>
@@ -398,9 +399,9 @@ function CvImportModalInner({
                   <span
                     data-testid="import-ats-score-badge"
                     className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[12px] font-bold ${
-                      previewAts.score >= 80
+                      getAtsScoreVariant(previewAts.score) === "pass"
                         ? "border-tertiary/30 bg-tertiary/10 text-tertiary"
-                        : previewAts.score >= 60
+                        : getAtsScoreVariant(previewAts.score) === "warn"
                           ? "border-warning/30 bg-warning/10 text-warning"
                           : "border-error/30 bg-error/10 text-error"
                     }`}

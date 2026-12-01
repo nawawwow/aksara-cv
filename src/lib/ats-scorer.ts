@@ -2,6 +2,16 @@ import { sanitizeCvForExport, type CvDocument } from "./cv-schema";
 
 export type AtsSeverity = "pass" | "warn" | "error";
 
+/**
+ * Shared deterministic score-to-status mapping used across navbar badges,
+ * ATS drawer, AI interview finalize card, and PDF/DOCX import preview.
+ */
+export function getAtsScoreVariant(score: number): AtsSeverity {
+  if (score >= 80) return "pass";
+  if (score >= 60) return "warn";
+  return "error";
+}
+
 export interface AtsWarning {
   id: string;
   severity: AtsSeverity;
@@ -110,6 +120,7 @@ const STOPWORDS = new Set([
   "harus",
   "wajib",
   "dibutuhkan",
+  "membutuhkan",
   "dicari",
   "menguasai",
   "memahami",

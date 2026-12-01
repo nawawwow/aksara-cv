@@ -26,6 +26,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AtsBadge, Button } from "@/components/ui";
+import { getAtsScoreVariant } from "@/lib/ats-scorer";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import {
   CV_SECTION_KEYS,
@@ -276,7 +277,7 @@ export function DocsHeaderBar({
   };
 
   const setLocale = (cvLocale: CvLocale) => onUpdateDocument({ cvLocale });
-  const scoreVariant = atsScore >= 80 ? "pass" : atsScore >= 60 ? "warn" : "error";
+  const scoreVariant = getAtsScoreVariant(atsScore);
 
   const orderedSections = getOrderedSectionKeys(cvDoc);
   const isDefaultOrder = isDefaultSectionOrder(cvDoc);
@@ -303,8 +304,8 @@ export function DocsHeaderBar({
           }`}
         >
           <div className={isHeaderMinimized ? "min-h-0 md:overflow-hidden" : "min-h-0"}>
-            <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-2 px-2 md:h-auto md:gap-3 md:px-6 md:py-2.5">
-              <div className="flex min-w-0 items-center gap-2 md:gap-3">
+            <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-1.5 px-1.5 sm:gap-2 sm:px-2 md:h-auto md:gap-3 md:px-6 md:py-2.5">
+              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 md:gap-3">
                 {/* Mobile Hamburger Menu Trigger */}
                 <button
                   type="button"
@@ -322,20 +323,20 @@ export function DocsHeaderBar({
                 {/* Brand Link (visible on both mobile & desktop) */}
                 <Link
                   href="/"
-                  className="inline-flex shrink-0 items-center gap-2 rounded-sm px-1 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-sm px-0.5 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary sm:gap-2 sm:px-1"
                   aria-label="AksaraCV — Editor CV Harvard"
                 >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary md:h-9 md:w-9">
-                    <FileText className="h-4 w-4" aria-hidden="true" />
+                  <span className="flex h-7 w-7 items-center justify-center rounded-sm bg-primary text-on-primary sm:h-8 sm:w-8 md:h-9 md:w-9">
+                    <FileText className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                   </span>
-                  <span className="text-[15px] font-bold tracking-tight md:text-base">
+                  <span className="text-[14px] font-bold tracking-tight sm:text-[15px] md:text-base">
                     AksaraCV
                   </span>
                 </Link>
               </div>
 
               {/* Mobile Compact Quick Actions: ATS Pill + Unduh ▾ Dropdown (44px touch targets) */}
-              <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+              <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 md:hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -343,7 +344,7 @@ export function DocsHeaderBar({
                     onOpenAtsDrawer();
                   }}
                   aria-label={`Buka panel ATS, skor ${atsScore} dari 100`}
-                  className="inline-flex h-11 items-center gap-1 rounded-full border border-outline bg-surface px-2.5 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary"
+                  className="inline-flex h-11 items-center gap-1 rounded-full border border-outline bg-surface px-2 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary sm:px-2.5"
                 >
                   <Gauge className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
                   <AtsBadge variant={scoreVariant} className="px-1.5 py-0 text-[11px]">
@@ -357,7 +358,7 @@ export function DocsHeaderBar({
                     aria-expanded={openMenu === "export"}
                     aria-haspopup="menu"
                     onClick={() => setOpenMenu(openMenu === "export" ? null : "export")}
-                    className="inline-flex h-11 items-center gap-1 rounded-sm bg-tertiary px-3 text-[12.5px] font-semibold text-on-tertiary transition-colors hover:bg-tertiary/90"
+                    className="inline-flex h-11 items-center gap-1 rounded-sm bg-tertiary px-2.5 text-[12px] font-semibold text-on-tertiary transition-colors hover:bg-tertiary/90 sm:px-3 sm:text-[12.5px]"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Unduh</span>
@@ -426,8 +427,8 @@ export function DocsHeaderBar({
             isHeaderMinimized ? "border-t-0" : "border-t border-outline/80"
           }`}
         >
-          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 lg:gap-2 lg:px-6">
-            <div className="flex flex-wrap items-center gap-1 lg:gap-1.5">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 lg:px-4 xl:gap-2 xl:px-6">
+            <div className="flex flex-wrap items-center gap-1 xl:gap-1.5">
               {/* Undo / Redo History Buttons */}
               <div
                 role="group"
@@ -440,7 +441,7 @@ export function DocsHeaderBar({
                   disabled={!canUndo}
                   aria-label="Urungkan perubahan (Ctrl+Z)"
                   title="Urungkan (Ctrl+Z)"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent lg:h-9 lg:w-9"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent xl:h-9 xl:w-9"
                 >
                   <Undo2 className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -450,14 +451,14 @@ export function DocsHeaderBar({
                   disabled={!canRedo}
                   aria-label="Ulangi perubahan (Ctrl+Shift+Z)"
                   title="Ulangi (Ctrl+Shift+Z)"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent lg:h-9 lg:w-9"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent xl:h-9 xl:w-9"
                 >
                   <Redo2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
               <span
-                className="mx-0.5 hidden h-4 w-px bg-outline lg:inline-block"
+                className="mx-0.5 hidden h-4 w-px bg-outline xl:inline-block"
                 aria-hidden="true"
               />
 
@@ -471,7 +472,7 @@ export function DocsHeaderBar({
                   aria-label={`Tingkat zoom saat ini ${zoom.zoomPercent}%`}
                   title="Zoom lembar A4 (Ctrl +, Ctrl -, Ctrl 0)"
                   onClick={() => setOpenMenu(openMenu === "zoom" ? null : "zoom")}
-                  className="tabular-metric inline-flex min-h-[36px] min-w-[60px] items-center justify-center gap-1 rounded-sm border border-transparent px-1.5 font-mono text-[12px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:min-w-[68px] lg:px-2"
+                  className="tabular-metric inline-flex min-h-[36px] min-w-[60px] items-center justify-center gap-1 rounded-sm border border-transparent px-1.5 font-mono text-[12px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface xl:min-w-[68px] xl:px-2"
                 >
                   <span>{zoom.zoomPercent}%</span>
                   <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
@@ -563,7 +564,7 @@ export function DocsHeaderBar({
               </div>
 
               <span
-                className="mx-0.5 hidden h-4 w-px bg-outline lg:inline-block"
+                className="mx-0.5 hidden h-4 w-px bg-outline xl:inline-block"
                 aria-hidden="true"
               />
 
@@ -574,7 +575,7 @@ export function DocsHeaderBar({
                   aria-expanded={openMenu === "file"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "file" ? null : "file")}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface xl:gap-1.5 xl:px-2.5"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                   <span>File</span>
@@ -666,11 +667,11 @@ export function DocsHeaderBar({
                   aria-expanded={openMenu === "samples"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "samples" ? null : "samples")}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface xl:gap-1.5 xl:px-2.5"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
                   <span>
-                    <span className="hidden lg:inline">Muat </span>Contoh
+                    <span className="hidden xl:inline">Muat </span>Contoh
                   </span>
                   <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                 </button>
@@ -717,7 +718,7 @@ export function DocsHeaderBar({
                 }}
                 aria-label="Impor CV (PDF atau DOCX)"
                 title="Impor CV (PDF / DOCX)"
-                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface xl:gap-1.5 xl:px-2.5"
               >
                 <FileUp className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
                 <span className="hidden lg:inline">Impor CV</span>
@@ -731,12 +732,12 @@ export function DocsHeaderBar({
                   aria-expanded={openMenu === "sections"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "sections" ? null : "sections")}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface xl:gap-1.5 xl:px-2.5"
                 >
                   <LayoutList className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                   <span>
                     Seksi
-                    <span className="hidden lg:inline">
+                    <span className="hidden xl:inline">
                       {" "}
                       ({visibleCount}/{CV_SECTION_KEYS.length})
                     </span>
@@ -814,7 +815,7 @@ export function DocsHeaderBar({
               </div>
 
               <span
-                className="mx-1 hidden h-4 w-px bg-outline lg:inline-block"
+                className="mx-1 hidden h-4 w-px bg-outline xl:inline-block"
                 aria-hidden="true"
               />
 

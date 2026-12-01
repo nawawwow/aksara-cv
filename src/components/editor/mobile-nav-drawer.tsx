@@ -130,7 +130,7 @@ export function MobileNavDrawer({
             type="button"
             onClick={onClose}
             aria-label="Tutup menu editor"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -159,7 +159,7 @@ export function MobileNavDrawer({
                 type="button"
                 aria-pressed={document.cvLocale === "id"}
                 onClick={() => onLocaleChange("id")}
-                className={`min-h-[30px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
+                className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
                   document.cvLocale === "id"
                     ? "bg-primary text-on-primary"
                     : "text-secondary hover:text-primary"
@@ -171,7 +171,7 @@ export function MobileNavDrawer({
                 type="button"
                 aria-pressed={document.cvLocale === "en"}
                 onClick={() => onLocaleChange("en")}
-                className={`min-h-[30px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
+                className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
                   document.cvLocale === "en"
                     ? "bg-primary text-on-primary"
                     : "text-secondary hover:text-primary"
@@ -370,7 +370,7 @@ export function MobileNavDrawer({
                         disabled={idx === 0}
                         onClick={() => onMoveSection(key, "up")}
                         aria-label={`Naikkan seksi ${labels[key]}`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
                       >
                         <ArrowUp className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -379,7 +379,7 @@ export function MobileNavDrawer({
                         disabled={idx === orderedSections.length - 1}
                         onClick={() => onMoveSection(key, "down")}
                         aria-label={`Turunkan seksi ${labels[key]}`}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-secondary hover:bg-neutral hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
                       >
                         <ArrowDown className="h-4 w-4" aria-hidden="true" />
                       </button>

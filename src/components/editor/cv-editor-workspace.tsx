@@ -75,6 +75,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const zoom = useCanvasZoom(stageRef, {
     paddingPx: 32,
     enableShortcuts: !hasActiveModal,
+    ignoreWhenDialogOpen: true,
   });
 
   const unscaledHeight = getStackedA4Height(pageCount);
@@ -354,6 +355,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         ref={stageRef}
         className="w-full flex-1 overflow-x-auto px-4 pt-5 pb-20 sm:px-6 sm:pt-7 sm:pb-24 print:overflow-visible print:p-0"
       >
+        <h1 className="sr-only">AksaraCV — Editor CV Harvard ATS</h1>
         {/* Screen: Scaled layout container holding the fixed 794px actual-fit A4 canvas */}
         <div
           data-testid="a4-zoom-viewport"
