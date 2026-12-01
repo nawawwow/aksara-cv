@@ -306,9 +306,11 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
   it("controls actual-fit A4 zoom via Tier 2 navbar dropdown, mobile drawer, and shows bottom-right Wawancara AI FAB", () => {
     render(<CvEditorWorkspace />);
 
-    // Bottom-right FAB links directly to distraction-free /wawancara page
+    // Bottom-right FAB links directly to distraction-free /wawancara page (collapsed label revealed on hover/focus)
     const fab = screen.getByRole("link", { name: /Mulai Wawancara AI/i });
     expect(fab).toHaveAttribute("href", "/wawancara");
+    const fabLabel = screen.getByTestId("interview-fab-label");
+    expect(fabLabel).toHaveClass("grid-cols-[0fr]", "opacity-0", "group-hover:grid-cols-[1fr]");
 
     const viewport = screen.getByTestId("a4-zoom-viewport");
     const zoomBtn = screen.getByTestId("zoom-percent-button");
