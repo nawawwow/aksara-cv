@@ -421,6 +421,36 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     });
 
     let callIndex = 0;
+    const ttsRequests: string[] = [];
+
+    // Minimal valid 24kHz mono 16-bit PCM WAV (50ms silence) so Chromium <audio> plays and fires onended cleanly
+    const sampleCount = 1200;
+    const pcmBytes = sampleCount * 2;
+    const silentWav = Buffer.alloc(44 + pcmBytes);
+    silentWav.write("RIFF", 0);
+    silentWav.writeUInt32LE(36 + pcmBytes, 4);
+    silentWav.write("WAVE", 8);
+    silentWav.write("fmt ", 12);
+    silentWav.writeUInt32LE(16, 16);
+    silentWav.writeUInt16LE(1, 20);
+    silentWav.writeUInt16LE(1, 22);
+    silentWav.writeUInt32LE(24000, 24);
+    silentWav.writeUInt32LE(48000, 28);
+    silentWav.writeUInt16LE(2, 32);
+    silentWav.writeUInt16LE(16, 34);
+    silentWav.write("data", 36);
+    silentWav.writeUInt32LE(pcmBytes, 40);
+
+    await page.route("**/api/ai/tts", async (route) => {
+      const reqBody = route.request().postDataJSON() as { text?: string };
+      ttsRequests.push(reqBody.text ?? "");
+      await route.fulfill({
+        status: 200,
+        contentType: "audio/wav",
+        body: silentWav,
+      });
+    });
+
     await page.route("**/api/ai/interview", async (route) => {
       const reqBody = route.request().postDataJSON() as { action?: string };
       callIndex += 1;
@@ -506,6 +536,17 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(page.getByRole("button", { name: /Unduh PDF/i })).toBeHidden();
     await expect(page.getByText(/Biar lebih akrab, nama lengkap kamu siapa/i)).toBeVisible();
     await expect(page.getByTestId("assistant-bubble")).toHaveCount(2);
+    // Unmuted default: sequential per-bubble TTS called once per bubble (2 calls)
+    expect(ttsRequests).toHaveLength(2);
+
+    const muteBtn = page.getByTestId("interview-tts-mute-button");
+    await expect(muteBtn).toHaveAttribute("aria-pressed", "false");
+    if (page.viewportSize()!.width < 640) {
+      const muteBox = await muteBtn.boundingBox();
+      expect(muteBox).not.toBeNull();
+      expect(Math.round(muteBox!.width)).toBeGreaterThanOrEqual(44);
+      expect(Math.round(muteBox!.height)).toBeGreaterThanOrEqual(44);
+    }
 
     const replyBox = page.getByLabel("Balas pertanyaan wawancara AI");
     await expect(replyBox).toBeFocused();
@@ -516,6 +557,11 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     }));
     expect(composerOverflow.overflowY).toBe("hidden");
     expect(composerOverflow.hasVerticalOverflow).toBe(false);
+
+    // Enable hard-disconnect mute before Turn 2: subsequent turn must fire ZERO /api/ai/tts requests
+    await muteBtn.click();
+    await expect(muteBtn).toHaveAttribute("aria-pressed", "true");
+
     await replyBox.fill("Saya Citra Anggraini, melamar Frontend Engineer.");
     await page.getByRole("button", { name: "Kirim jawaban" }).click();
 
@@ -526,10 +572,12 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(page.getByRole("button", { name: /^Lanjut topik lain$/i })).toBeVisible();
     await expect(page.getByTestId("interview-stage-indicator")).toContainText("Tahap 6/6");
     await expect(replyBox).toBeFocused();
+    expect(ttsRequests).toHaveLength(2);
 
-    // Finalize and apply to CV
+    // Finalize and apply to CV (finalize card must also fire zero TTS requests)
     await page.getByRole("button", { name: /Selesai & Susun CV/i }).click();
     await expect(page.getByRole("heading", { name: /Draf CV Siap Diterapkan/i })).toBeVisible();
+    expect(ttsRequests).toHaveLength(2);
     await page.getByRole("button", { name: /Terapkan ke Lembar CV/i }).click();
 
     await expect(page).toHaveURL(/\/$/);

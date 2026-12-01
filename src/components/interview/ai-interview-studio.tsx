@@ -20,6 +20,8 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import {
   getMessageBubbles,
@@ -36,6 +38,7 @@ import {
   type InterviewTurnResponse,
 } from "@/lib/ai-interview";
 import { useCvStore } from "@/store/cv-store";
+import { readTtsMutedSnapshot, useInterviewTts } from "./use-interview-tts";
 
 const INTERVIEW_SESSION_STORAGE_KEY = "aksara-cv:interview-session-v1";
 
@@ -74,6 +77,8 @@ type RetryAction =
 interface BubbleRevealState {
   messageIndex: number;
   visibleCount: number;
+  mode: "text" | "tts";
+  isWaitingNextBubble: boolean;
 }
 
 function prefersReducedMotion(): boolean {
@@ -246,6 +251,17 @@ export function AiInterviewStudio() {
   const hydrationReady =
     hasHydrated || Boolean(useCvStore.persist?.hasHydrated?.()) || hydrationFallbackReady;
 
+  const {
+    isMuted,
+    isSpeaking,
+    toggleMute,
+    beginSequence,
+    stopPlayback,
+    isGenerationCurrent,
+    fetchBubbleAudio,
+    playAudioUrl,
+  } = useInterviewTts();
+
   const startedOnceRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -280,13 +296,14 @@ export function AiInterviewStudio() {
     session.draftResult,
     isLoading,
     revealState?.visibleCount,
+    revealState?.isWaitingNextBubble,
     errorMessage,
     scrollToLatest,
   ]);
 
-  // Staggered multi-bubble reveal (Bubble 1 renders immediately; Bubble 2 & 3 follow typing dots)
+  // Text-only staggered multi-bubble reveal (used when muted or falling back from audio)
   useEffect(() => {
-    if (!revealState) return;
+    if (!revealState || revealState.mode !== "text") return;
     const msg = session.messages[revealState.messageIndex];
     if (!msg) return;
     const bubbles = getMessageBubbles(msg);
@@ -296,7 +313,13 @@ export function AiInterviewStudio() {
     const delayMs = computeBubbleDelayMs(nextBubble);
     const timer = window.setTimeout(() => {
       setRevealState((current) => {
-        if (!current || current.messageIndex !== revealState.messageIndex) return null;
+        if (
+          !current ||
+          current.mode !== "text" ||
+          current.messageIndex !== revealState.messageIndex
+        ) {
+          return current;
+        }
         const nextCount = current.visibleCount + 1;
         return nextCount >= bubbles.length ? null : { ...current, visibleCount: nextCount };
       });
@@ -304,6 +327,124 @@ export function AiInterviewStudio() {
 
     return () => window.clearTimeout(timer);
   }, [revealState, session.messages]);
+
+  /**
+   * Synchronizes multi-bubble reveal with per-bubble Gemini 3.8 Flash TTS when unmuted,
+   * or bypasses the TTS service completely (0 requests / 0 tokens) when muted.
+   */
+  const orchestrateBubbleReveal = useCallback(
+    async (messageIndex: number, bubbles: string[]) => {
+      if (bubbles.length === 0) return;
+
+      // Hard-disconnect token-saving path: fire zero /api/ai/tts requests while muted
+      if (readTtsMutedSnapshot()) {
+        if (bubbles.length > 1 && !prefersReducedMotion()) {
+          setRevealState({
+            messageIndex,
+            visibleCount: 1,
+            mode: "text",
+            isWaitingNextBubble: true,
+          });
+        } else {
+          setRevealState(null);
+        }
+        return;
+      }
+
+      const generation = beginSequence();
+      setRevealState({
+        messageIndex,
+        visibleCount: 0,
+        mode: "tts",
+        isWaitingNextBubble: true,
+      });
+
+      const fallbackRemainingToText = (revealedCount: number) => {
+        if (!isGenerationCurrent(generation)) return;
+        if (revealedCount >= bubbles.length || prefersReducedMotion() || readTtsMutedSnapshot()) {
+          setRevealState(null);
+          return;
+        }
+        setRevealState({
+          messageIndex,
+          visibleCount: revealedCount,
+          mode: "text",
+          isWaitingNextBubble: true,
+        });
+      };
+
+      for (let i = 0; i < bubbles.length; i++) {
+        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+          return;
+        }
+
+        // Show typing dots while synthesizing audio for bubble i
+        setRevealState({
+          messageIndex,
+          visibleCount: i,
+          mode: "tts",
+          isWaitingNextBubble: true,
+        });
+
+        const audioResult = await fetchBubbleAudio(bubbles[i]!, generation);
+        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+          if (
+            audioResult.status === "ok" &&
+            typeof URL !== "undefined" &&
+            typeof URL.revokeObjectURL === "function"
+          ) {
+            URL.revokeObjectURL(audioResult.url);
+          }
+          return;
+        }
+
+        const isLastBubble = i === bubbles.length - 1;
+
+        if (audioResult.status !== "ok") {
+          if (audioResult.status === "error") {
+            // Graceful degradation: never block text chat if TTS fails or rate-limits
+            fallbackRemainingToText(i + 1);
+          }
+          return;
+        }
+
+        if (isLastBubble) {
+          // Reveal final bubble immediately and unlock/focus composer while final audio speaks
+          setRevealState(null);
+          void playAudioUrl(audioResult.url, generation);
+          return;
+        }
+
+        // Reveal bubble i simultaneously as its audio starts playing (hide typing dots during speech)
+        setRevealState({
+          messageIndex,
+          visibleCount: i + 1,
+          mode: "tts",
+          isWaitingNextBubble: false,
+        });
+
+        const playOutcome = await playAudioUrl(audioResult.url, generation);
+        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+          return;
+        }
+
+        if (playOutcome === "stopped") {
+          return;
+        }
+
+        if (playOutcome === "autoplay_blocked" || playOutcome === "error") {
+          // Avoid spending extra TTS tokens on remaining bubbles when browser blocks autoplay
+          fallbackRemainingToText(i + 1);
+          return;
+        }
+      }
+
+      if (isGenerationCurrent(generation)) {
+        setRevealState(null);
+      }
+    },
+    [beginSequence, fetchBubbleAudio, isGenerationCurrent, playAudioUrl]
+  );
 
   // Auto-resize composer textarea without spawning a 1-line border-box scrollbar
   useEffect(() => {
@@ -332,6 +473,7 @@ export function AiInterviewStudio() {
       skipCurrentTopic: boolean;
       currentTopicProbeCount: number;
     }) => {
+      stopPlayback();
       setLoadingMode("turn");
       setRevealState(null);
       setErrorMessage(null);
@@ -398,12 +540,7 @@ export function AiInterviewStudio() {
           draftResult: null,
         });
 
-        if (responseBubbles.length > 1 && !prefersReducedMotion()) {
-          setRevealState({
-            messageIndex: nextMessages.length - 1,
-            visibleCount: 1,
-          });
-        }
+        void orchestrateBubbleReveal(nextMessages.length - 1, responseBubbles);
       } catch (err) {
         setErrorMessage(
           err instanceof Error
@@ -424,59 +561,63 @@ export function AiInterviewStudio() {
         setLoadingMode(null);
       }
     },
-    []
+    [orchestrateBubbleReveal, stopPlayback]
   );
 
-  const requestFinalize = useCallback(async (messages: InterviewMessage[]) => {
-    setLoadingMode("finalize");
-    setErrorMessage(null);
-    setLastFailedAction(null);
+  const requestFinalize = useCallback(
+    async (messages: InterviewMessage[]) => {
+      stopPlayback();
+      setLoadingMode("finalize");
+      setErrorMessage(null);
+      setLastFailedAction(null);
 
-    try {
-      const latestDoc = useCvStore.getState().document;
-      const response = await fetch("/api/ai/interview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "finalize",
-          cvLocale: latestDoc.cvLocale,
-          currentDocument: latestDoc,
+      try {
+        const latestDoc = useCvStore.getState().document;
+        const response = await fetch("/api/ai/interview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "finalize",
+            cvLocale: latestDoc.cvLocale,
+            currentDocument: latestDoc,
+            messages,
+          }),
+        });
+
+        const payload = (await response.json().catch(() => ({}))) as Partial<
+          InterviewFinalizeResponse & { error?: string }
+        >;
+
+        if (!response.ok || !payload.summaryMessage || !payload.patch) {
+          throw new Error(
+            payload.error || "Gagal menyusun ringkasan CV dari wawancara. Silakan klik Coba Lagi."
+          );
+        }
+
+        const current = readInterviewSessionSnapshot();
+        writeInterviewSession({
+          ...current,
           messages,
-        }),
-      });
-
-      const payload = (await response.json().catch(() => ({}))) as Partial<
-        InterviewFinalizeResponse & { error?: string }
-      >;
-
-      if (!response.ok || !payload.summaryMessage || !payload.patch) {
-        throw new Error(
-          payload.error || "Gagal menyusun ringkasan CV dari wawancara. Silakan klik Coba Lagi."
+          readyToFinalize: true,
+          draftResult: {
+            summaryMessage: payload.summaryMessage,
+            highlights: Array.isArray(payload.highlights) ? payload.highlights : [],
+            patch: payload.patch,
+          },
+        });
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Gagal menyusun draf CV dari wawancara. Silakan coba lagi."
         );
+        setLastFailedAction({ type: "finalize", messages });
+      } finally {
+        setLoadingMode(null);
       }
-
-      const current = readInterviewSessionSnapshot();
-      writeInterviewSession({
-        ...current,
-        messages,
-        readyToFinalize: true,
-        draftResult: {
-          summaryMessage: payload.summaryMessage,
-          highlights: Array.isArray(payload.highlights) ? payload.highlights : [],
-          patch: payload.patch,
-        },
-      });
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : "Gagal menyusun draf CV dari wawancara. Silakan coba lagi."
-      );
-      setLastFailedAction({ type: "finalize", messages });
-    } finally {
-      setLoadingMode(null);
-    }
-  }, []);
+    },
+    [stopPlayback]
+  );
 
   // Automatically start the first AI question once hydrated if session is empty
   useEffect(() => {
@@ -540,12 +681,7 @@ export function AiInterviewStudio() {
           draftResult: null,
         });
 
-        if (responseBubbles.length > 1 && !prefersReducedMotion()) {
-          setRevealState({
-            messageIndex: 0,
-            visibleCount: 1,
-          });
-        }
+        void orchestrateBubbleReveal(0, responseBubbles);
       } catch (err) {
         if (cancelled) return;
         setErrorMessage(
@@ -560,12 +696,19 @@ export function AiInterviewStudio() {
     return () => {
       cancelled = true;
     };
-  }, [hydrationReady, session.messages.length]);
+  }, [hydrationReady, orchestrateBubbleReveal, session.messages.length]);
+
+  const handleToggleMute = () => {
+    toggleMute(() => {
+      setRevealState(null);
+    });
+  };
 
   const handleSend = () => {
     const trimmed = inputText.trim();
     if (!trimmed || isBusy || reachedTurnLimit) return;
 
+    stopPlayback();
     const nextMessages: InterviewMessage[] = [
       ...session.messages,
       { role: "user", content: trimmed },
@@ -586,6 +729,7 @@ export function AiInterviewStudio() {
 
   const handleSkipTopic = () => {
     if (isBusy || reachedTurnLimit) return;
+    stopPlayback();
     const skipLabel =
       session.lastIntent === "probe_deeper"
         ? "Cukup untuk bagian ini, lanjut ke topik berikutnya ya."
@@ -610,6 +754,7 @@ export function AiInterviewStudio() {
 
   const handleFinalize = () => {
     if (isBusy || !hasUserReply) return;
+    stopPlayback();
     void requestFinalize(session.messages);
   };
 
@@ -638,6 +783,7 @@ export function AiInterviewStudio() {
 
   const handleApplyToCv = () => {
     if (!session.draftResult) return;
+    stopPlayback();
     const patch = session.draftResult.patch;
     updateDocument((doc) => mergeInterviewPatchIntoCv(doc, patch), { immediate: true });
     clearInterviewSession();
@@ -656,6 +802,7 @@ export function AiInterviewStudio() {
 
   const handleRestartSession = () => {
     if (isBusy) return;
+    stopPlayback();
     setInputText("");
     setRevealState(null);
     setErrorMessage(null);
@@ -696,13 +843,36 @@ export function AiInterviewStudio() {
             <span>Kembali</span>
           </Link>
 
-          <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-3">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-1 sm:gap-2.5">
             <span
               data-testid="interview-stage-indicator"
               className="min-w-0 truncate font-mono text-[11.5px] font-medium text-secondary"
             >
               Tahap {session.stageIndex}/{INTERVIEW_STAGES.length} · {session.stageLabel}
             </span>
+
+            <button
+              type="button"
+              data-testid="interview-tts-mute-button"
+              onClick={handleToggleMute}
+              aria-pressed={isMuted}
+              aria-label={isMuted ? "Aktifkan suara AI" : "Matikan suara AI untuk hemat token"}
+              title={
+                isMuted
+                  ? "Suara mati (hemat token) — klik untuk nyalakan"
+                  : "Suara aktif — klik untuk matikan"
+              }
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px] sm:min-w-0 ${
+                !isMuted && isSpeaking ? "text-tertiary" : "text-secondary hover:text-primary"
+              }`}
+            >
+              {isMuted ? (
+                <VolumeX className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{isMuted ? "Suara mati" : "Suara"}</span>
+            </button>
 
             {hasUserReply || errorMessage ? (
               <button
@@ -749,6 +919,9 @@ export function AiInterviewStudio() {
               const visibleBubbles = isCurrentRevealing
                 ? allBubbles.slice(0, revealState.visibleCount)
                 : allBubbles;
+              const showTypingIndicator = Boolean(
+                isCurrentRevealing && revealState?.isWaitingNextBubble
+              );
 
               return (
                 <div
@@ -780,10 +953,14 @@ export function AiInterviewStudio() {
                       </div>
                     ))}
 
-                    {isCurrentRevealing ? (
+                    {showTypingIndicator ? (
                       <div
                         data-testid="ai-typing-indicator"
-                        aria-label="Konsultan sedang mengetik pesan lanjutan"
+                        aria-label={
+                          revealState?.mode === "tts" && visibleBubbles.length === 0
+                            ? "Konsultan sedang menyiapkan pesan suara"
+                            : "Konsultan sedang mengetik pesan lanjutan"
+                        }
                         className="inline-flex items-center gap-1 rounded-2xl rounded-tl-md border border-outline bg-surface px-3.5 py-2.5 text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
                       >
                         <span
