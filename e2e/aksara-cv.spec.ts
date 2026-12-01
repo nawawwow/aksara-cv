@@ -338,4 +338,65 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     expect(hasOverflow).toBe(false);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("minimizes and restores Tier 1 navbar on desktop like Google Docs with persistence while keeping mobile navbar intact", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await page.goto("/");
+
+    const header = page.locator("header").first();
+    const tier1 = page.locator("#aksara-header-tier-1");
+    const minimizeBtn = page.getByRole("button", { name: /Sembunyikan baris navigasi atas/i });
+    const isDesktop = await minimizeBtn.isVisible();
+
+    if (isDesktop) {
+      const expandedBox = await header.boundingBox();
+      expect(expandedBox).not.toBeNull();
+      await expect(tier1).toBeVisible();
+
+      // Minimize Tier 1 via Google Docs chevron on Tier 2
+      await minimizeBtn.click();
+      await expect(tier1).toBeHidden();
+      await expect(header).toHaveAttribute("data-header-minimized", "true");
+
+      // Wait for CSS transition to complete and verify header height shrunk substantially
+      await page.waitForTimeout(260);
+      const minimizedBox = await header.boundingBox();
+      expect(minimizedBox).not.toBeNull();
+      expect(expandedBox!.height - minimizedBox!.height).toBeGreaterThanOrEqual(40);
+
+      // File menu still provides direct access to Unduh PDF & Unduh DOCX while minimized
+      await page.getByRole("button", { name: /^File$/i }).click();
+      await expect(page.getByRole("menuitem", { name: /^Unduh PDF$/i })).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /^Unduh DOCX$/i })).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // Minimized preference persists across reload
+      await page.reload();
+      await expect(header).toHaveAttribute("data-header-minimized", "true");
+      await expect(tier1).toBeHidden();
+
+      // Ctrl+Shift+F restores Tier 1 navbar cleanly
+      await page.keyboard.press("Control+Shift+f");
+      await expect(header).toHaveAttribute("data-header-minimized", "false");
+      await expect(tier1).toBeVisible();
+    } else {
+      // Mobile single-row 56px navbar remains visible and desktop minimize toggle stays hidden
+      await expect(tier1).toBeVisible();
+      const mobileBox = await header.boundingBox();
+      expect(mobileBox).not.toBeNull();
+      expect(mobileBox!.height).toBeLessThanOrEqual(64);
+    }
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasOverflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
 });

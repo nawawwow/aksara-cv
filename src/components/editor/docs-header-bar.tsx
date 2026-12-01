@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
+  ChevronUp,
   Download,
   FileDown,
   FileText,
@@ -42,6 +43,55 @@ import { ExportFilenameDialog } from "./export-filename-dialog";
 import { MobileNavDrawer } from "./mobile-nav-drawer";
 
 type OpenMenu = "file" | "samples" | "sections" | "export" | null;
+
+const HEADER_MINIMIZED_STORAGE_KEY = "aksara-cv:header-minimized";
+const headerMinimizedListeners = new Set<() => void>();
+let memoryHeaderMinimized = false;
+
+function readHeaderMinimizedSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(HEADER_MINIMIZED_STORAGE_KEY);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+    return false;
+  } catch {
+    return memoryHeaderMinimized;
+  }
+}
+
+function subscribeHeaderMinimized(listener: () => void): () => void {
+  headerMinimizedListeners.add(listener);
+  if (typeof window === "undefined") {
+    return () => {
+      headerMinimizedListeners.delete(listener);
+    };
+  }
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === HEADER_MINIMIZED_STORAGE_KEY || event.key === null) {
+      listener();
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    headerMinimizedListeners.delete(listener);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function writeHeaderMinimized(nextValue: boolean): void {
+  memoryHeaderMinimized = nextValue;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(HEADER_MINIMIZED_STORAGE_KEY, nextValue ? "1" : "0");
+    } catch {
+      // Ignore storage write errors in restricted browsing modes; in-memory fallback stays active.
+    }
+  }
+  for (const listener of headerMinimizedListeners) {
+    listener();
+  }
+}
 
 export interface DocsHeaderBarProps {
   document: CvDocument;
@@ -93,6 +143,37 @@ export function DocsHeaderBar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [exportDialogFormat, setExportDialogFormat] = useState<ExportFileFormat | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"pdf" | "docx" | null>(null);
+  const isHeaderMinimized = useSyncExternalStore(
+    subscribeHeaderMinimized,
+    readHeaderMinimizedSnapshot,
+    () => false
+  );
+
+  const toggleHeaderMinimized = () => {
+    setOpenMenu(null);
+    writeHeaderMinimized(!isHeaderMinimized);
+  };
+
+  // Google Docs-style keyboard shortcut (Ctrl/Cmd+Shift+F) to minimize/restore Tier 1 header on desktop
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "f") return;
+      if (window.innerWidth < 768) return;
+
+      // Never intercept shortcut when any modal, drawer, or confirmation dialog is active
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
+
+      event.preventDefault();
+      setOpenMenu(null);
+      writeHeaderMinimized(!readHeaderMinimizedSnapshot());
+    };
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
 
   const exportingPdf = exportingFormat === "pdf";
   const exportingDocx = exportingFormat === "docx";
@@ -198,124 +279,143 @@ export function DocsHeaderBar({
     <>
       <header
         ref={toolbarRef}
+        data-header-minimized={isHeaderMinimized ? "true" : "false"}
         className="no-print sticky top-0 z-40 border-b border-outline bg-surface shadow-[0_1px_4px_rgba(17,24,39,0.04)]"
       >
-        {/* Tier 1: Compact 56px bar with 44px touch targets on mobile (< md), clean brand header on desktop (>= md) */}
-        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-2 px-2 md:h-auto md:gap-3 md:px-6 md:py-2.5">
-          <div className="flex min-w-0 items-center gap-2 md:gap-3">
-            {/* Mobile Hamburger Menu Trigger */}
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                setMobileMenuOpen(true);
-              }}
-              aria-label="Buka menu editor"
-              aria-expanded={mobileMenuOpen}
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-outline bg-surface text-primary transition-colors hover:bg-neutral md:hidden"
-            >
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            </button>
-
-            {/* Brand Link (visible on both mobile & desktop) */}
-            <Link
-              href="/"
-              className="inline-flex shrink-0 items-center gap-2 rounded-sm px-1 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary"
-              aria-label="AksaraCV — Editor CV Harvard"
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary md:h-9 md:w-9">
-                <FileText className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span className="text-[15px] font-bold tracking-tight md:text-base">AksaraCV</span>
-            </Link>
-          </div>
-
-          {/* Mobile Compact Quick Actions: ATS Pill + Unduh ▾ Dropdown (44px touch targets) */}
-          <div className="flex shrink-0 items-center gap-1.5 md:hidden">
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                onOpenAtsDrawer();
-              }}
-              aria-label={`Buka panel ATS, skor ${atsScore} dari 100`}
-              className="inline-flex h-11 items-center gap-1 rounded-full border border-outline bg-surface px-2.5 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary"
-            >
-              <Gauge className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
-              <AtsBadge variant={scoreVariant} className="px-1.5 py-0 text-[11px]">
-                {atsScore}
-              </AtsBadge>
-            </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                aria-expanded={openMenu === "export"}
-                aria-haspopup="menu"
-                onClick={() => setOpenMenu(openMenu === "export" ? null : "export")}
-                className="inline-flex h-11 items-center gap-1 rounded-sm bg-tertiary px-3 text-[12.5px] font-semibold text-on-tertiary transition-colors hover:bg-tertiary/90"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Unduh</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
-              </button>
-
-              {openMenu === "export" ? (
-                <div
-                  role="menu"
-                  aria-label="Pilih format unduhan CV"
-                  className="absolute top-full right-0 z-50 mt-1.5 w-44 rounded-md border border-outline bg-surface p-1.5 shadow-xl"
+        {/* Tier 1: Compact 56px bar with 44px touch targets on mobile (< md), collapsible Google Docs brand header on desktop (>= md) */}
+        <div
+          id="aksara-header-tier-1"
+          data-collapsed={isHeaderMinimized ? "true" : "false"}
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+            isHeaderMinimized
+              ? "grid-rows-[1fr] md:pointer-events-none md:invisible md:grid-rows-[0fr] md:opacity-0"
+              : "grid-rows-[1fr] opacity-100"
+          }`}
+        >
+          <div className={isHeaderMinimized ? "min-h-0 md:overflow-hidden" : "min-h-0"}>
+            <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-2 px-2 md:h-auto md:gap-3 md:px-6 md:py-2.5">
+              <div className="flex min-w-0 items-center gap-2 md:gap-3">
+                {/* Mobile Hamburger Menu Trigger */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setMobileMenuOpen(true);
+                  }}
+                  aria-label="Buka menu editor"
+                  aria-expanded={mobileMenuOpen}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-outline bg-surface text-primary transition-colors hover:bg-neutral md:hidden"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={isExportSubmitting}
-                    onClick={() => openExportDialog("pdf")}
-                    className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
-                  >
-                    <FileDown className="h-4 w-4 text-tertiary" aria-hidden="true" />
-                    <span>{exportingPdf ? "Menyiapkan..." : "Unduh PDF"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={isExportSubmitting}
-                    onClick={() => openExportDialog("docx")}
-                    className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
-                  >
-                    <Download className="h-4 w-4 text-secondary" aria-hidden="true" />
-                    <span>{exportingDocx ? "Menyiapkan..." : "Unduh DOCX"}</span>
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
+                  <Menu className="h-4 w-4" aria-hidden="true" />
+                </button>
 
-          {/* Desktop Export Actions */}
-          <div className="hidden shrink-0 items-center gap-2 md:flex">
-            <Button
-              variant="secondary"
-              onClick={() => openExportDialog("docx")}
-              disabled={isExportSubmitting}
-              className="min-h-[40px] px-3 text-[13px]"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>{exportingDocx ? "Menyiapkan..." : "Unduh DOCX"}</span>
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => openExportDialog("pdf")}
-              disabled={isExportSubmitting}
-              className="min-h-[40px] px-3.5 text-[13px]"
-            >
-              <FileDown className="h-4 w-4" aria-hidden="true" />
-              <span>{exportingPdf ? "Menyiapkan..." : "Unduh PDF"}</span>
-            </Button>
+                {/* Brand Link (visible on both mobile & desktop) */}
+                <Link
+                  href="/"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-sm px-1 py-1 text-primary focus-visible:outline-2 focus-visible:outline-tertiary"
+                  aria-label="AksaraCV — Editor CV Harvard"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary md:h-9 md:w-9">
+                    <FileText className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="text-[15px] font-bold tracking-tight md:text-base">
+                    AksaraCV
+                  </span>
+                </Link>
+              </div>
+
+              {/* Mobile Compact Quick Actions: ATS Pill + Unduh ▾ Dropdown (44px touch targets) */}
+              <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    onOpenAtsDrawer();
+                  }}
+                  aria-label={`Buka panel ATS, skor ${atsScore} dari 100`}
+                  className="inline-flex h-11 items-center gap-1 rounded-full border border-outline bg-surface px-2.5 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary"
+                >
+                  <Gauge className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                  <AtsBadge variant={scoreVariant} className="px-1.5 py-0 text-[11px]">
+                    {atsScore}
+                  </AtsBadge>
+                </button>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={openMenu === "export"}
+                    aria-haspopup="menu"
+                    onClick={() => setOpenMenu(openMenu === "export" ? null : "export")}
+                    className="inline-flex h-11 items-center gap-1 rounded-sm bg-tertiary px-3 text-[12.5px] font-semibold text-on-tertiary transition-colors hover:bg-tertiary/90"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Unduh</span>
+                    <ChevronDown className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
+                  </button>
+
+                  {openMenu === "export" ? (
+                    <div
+                      role="menu"
+                      aria-label="Pilih format unduhan CV"
+                      className="absolute top-full right-0 z-50 mt-1.5 w-44 rounded-md border border-outline bg-surface p-1.5 shadow-xl"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isExportSubmitting}
+                        onClick={() => openExportDialog("pdf")}
+                        className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
+                      >
+                        <FileDown className="h-4 w-4 text-tertiary" aria-hidden="true" />
+                        <span>{exportingPdf ? "Menyiapkan..." : "Unduh PDF"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isExportSubmitting}
+                        onClick={() => openExportDialog("docx")}
+                        className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
+                      >
+                        <Download className="h-4 w-4 text-secondary" aria-hidden="true" />
+                        <span>{exportingDocx ? "Menyiapkan..." : "Unduh DOCX"}</span>
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Desktop Export Actions */}
+              <div className="hidden shrink-0 items-center gap-2 md:flex">
+                <Button
+                  variant="secondary"
+                  onClick={() => openExportDialog("docx")}
+                  disabled={isExportSubmitting}
+                  className="min-h-[40px] px-3 text-[13px]"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>{exportingDocx ? "Menyiapkan..." : "Unduh DOCX"}</span>
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => openExportDialog("pdf")}
+                  disabled={isExportSubmitting}
+                  className="min-h-[40px] px-3.5 text-[13px]"
+                >
+                  <FileDown className="h-4 w-4" aria-hidden="true" />
+                  <span>{exportingPdf ? "Menyiapkan..." : "Unduh PDF"}</span>
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Tier 2: Compact Google Docs Formatting & Tool Ribbon (Desktop >= md only) */}
-        <div className="hidden border-t border-outline/80 bg-neutral/90 md:block">
+        <div
+          className={`hidden bg-neutral/90 md:block ${
+            isHeaderMinimized ? "border-t-0" : "border-t border-outline/80"
+          }`}
+        >
           <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-6">
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Undo / Redo History Buttons */}
@@ -368,6 +468,27 @@ export function DocsHeaderBar({
                     aria-label="Menu file CV"
                     className="absolute top-full left-0 z-50 mt-1 w-60 rounded-md border border-outline bg-surface p-1.5 shadow-lg"
                   >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isExportSubmitting}
+                      onClick={() => openExportDialog("pdf")}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
+                    >
+                      <FileDown className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                      <span>{exportingPdf ? "Menyiapkan PDF..." : "Unduh PDF"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isExportSubmitting}
+                      onClick={() => openExportDialog("docx")}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
+                    >
+                      <Download className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
+                      <span>{exportingDocx ? "Menyiapkan DOCX..." : "Unduh DOCX"}</span>
+                    </button>
+                    <div className="my-1.5 border-t border-outline" />
                     <button
                       type="button"
                       role="menuitem"
@@ -598,6 +719,34 @@ export function DocsHeaderBar({
                 <AtsBadge variant={scoreVariant} className="px-1.5 py-0 text-[11px]">
                   {atsScore}/100
                 </AtsBadge>
+              </button>
+
+              <span className="h-4 w-px bg-outline" aria-hidden="true" />
+
+              {/* Google Docs-style Minimize/Expand Tier 1 Header Chevron */}
+              <button
+                type="button"
+                onClick={toggleHeaderMinimized}
+                aria-expanded={!isHeaderMinimized}
+                aria-controls="aksara-header-tier-1"
+                aria-label={
+                  isHeaderMinimized
+                    ? "Tampilkan baris navigasi atas (Ctrl+Shift+F)"
+                    : "Sembunyikan baris navigasi atas (Ctrl+Shift+F)"
+                }
+                title={
+                  isHeaderMinimized
+                    ? "Tampilkan baris atas (Ctrl+Shift+F)"
+                    : "Sembunyikan baris atas (Ctrl+Shift+F)"
+                }
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-transparent text-secondary transition-colors hover:border-outline hover:bg-surface hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary"
+              >
+                <ChevronUp
+                  className={`h-4 w-4 transition-transform duration-200 ${
+                    isHeaderMinimized ? "rotate-180" : ""
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
             </div>
           </div>
