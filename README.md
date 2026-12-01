@@ -22,12 +22,12 @@ All interface copy, guided placeholders, sample Indonesian profiles, and ATS dia
 - **Google Docs-Style Inline Pure Harvard Editor (`/`):** Opens directly onto a centered, distraction-free Pure Harvard A4 canvas (`Source Serif 4`, crisp `0px` corners, single-column monochrome hierarchy, zero photo boxes) with accessible inline placeholder prompts.
 - **Actual-Fit Multi-Page A4 Canvas & Floating Zoom Pill:** Locks the live sheet to true physical A4 proportions (`794×1123px` at 96 DPI) across desktop and mobile with live multi-page pagination (`useA4Pagination`), zoom-invariant page breaks, responsive Fit-to-Width scaling (`useCanvasZoom`), and a Canva/Figma-style floating zoom control (`Ctrl +`, `Ctrl -`, `Ctrl 0`).
 - **Compact Mobile Navigation & Thumb Ergonomics:** Features a `56px` single-row mobile top bar (`44px` touch targets), slide-over left menu drawer (`MobileNavDrawer`), compact `56px` read-only `SamplePreviewModal` with dropdown switcher and independent modal zoom, and inverse-scaled focus controls at small zoom levels.
-- **Zero-Paywall Vector PDF & OOXML DOCX Export:** Prints directly through a semantic Pure Harvard print mirror (`#aksara-a4-print-sheet`) via `@media print` and generates ATS-clean `.docx` files via `POST /api/export/docx` (with per-IP rate limiting and strict Zod schema validation). Empty placeholder fields are omitted automatically on export.
-- **Read-Only Indonesian Sample Preview:** Lets users inspect three curated Indonesian Harvard CV profiles (*Software Engineer*, *Fresh Graduate Manajemen*, *Admin Operasional & Logistik*) in actual-fit A4 preview before confirming creation of a new draft.
+- **Zero-Paywall Direct Vector PDF & OOXML DOCX Export:** Generates and downloads ATS-safe, selectable-text Pure Harvard `.pdf` files directly via `POST /api/export/pdf` (with embedded `Source Serif 4` fonts and clickable contact links — no browser Print dialog required), keeps a 1:1 semantic `@media print` mirror (`#aksara-a4-print-sheet`) for `Ctrl+P`, and generates Pure Harvard `.docx` files via `POST /api/export/docx` (both with per-IP rate limiting and strict Zod schema validation). Empty placeholder fields are omitted automatically on export.
+- **Read-Only Indonesian Sample Preview:** Lets users inspect three curated Indonesian Harvard CV profiles (*Software Engineer*, *Fresh Graduate Manajemen*, *Admin Operasional & Logistik*) in actual-fit A4 preview before applying them to the active sheet (guarded by `ConfirmDialog` + Undo).
 - **Slide-Over ATS Diagnostics & Job Description Matcher:** Evaluates section completeness, measurable impact metrics, action verbs, and keyword coverage live against a pasted target job description without cluttering the document canvas.
-- **Accessible Guardrails & Non-Intrusive Feedback:** Uses focus-trapped accessible dialogs (`useDialogA11y`), explicit confirmation dialogs (`ConfirmDialog`) for destructive document-level resets/deletions, and a floating bottom-center `ErrorToast` that pauses on hover/focus.
-- **Local-First Persistence (No Login):** Persists multiple CV drafts automatically in browser IndexedDB (with `localStorage` and memory fallbacks), legacy draft schema migration, and 1-click `.json` backup export/import.
-- **Optional Opt-In AI Co-Writer (`NEXT_PUBLIC_ENABLE_AI=true`):** Held disabled by default for `v1.0.0`; when explicitly enabled, unlocks bullet rewriting via `POST /api/ai/rewrite` supporting Gemini (`gemini-2.5-flash`), session-only BYOK keys, and deterministic Indonesian local fallback.
+- **Accessible Guardrails & Non-Intrusive Feedback:** Uses focus-trapped accessible dialogs (`useDialogA11y`), explicit confirmation dialogs (`ConfirmDialog`) for destructive resets/overwrites, `ExportFilenameDialog` before saving files, and a floating bottom-center `ErrorToast` that pauses on hover/focus.
+- **Local-First Persistence & Undo/Redo (No Login):** Persists the active CV document automatically in browser IndexedDB (with `localStorage` and memory fallbacks), supports 50-step Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`), custom section ordering, and 1-click `.json` backup export/import.
+- **Optional Opt-In AI Co-Writer (`NEXT_PUBLIC_ENABLE_AI=true`):** Held disabled by default; when explicitly enabled, unlocks bullet rewriting via `POST /api/ai/rewrite` supporting Gemini (`gemini-2.5-flash`), session-only BYOK keys, and deterministic Indonesian local fallback.
 
 ---
 
@@ -42,11 +42,13 @@ flowchart LR
     Editor --> Store["Single-Document Store (Zustand + IndexedDB)"]
     Editor --> ATS["Slide-Over ATS Drawer & JD Matcher"]
     Editor --> Sample["Read-Only Sample Preview Modal"]
-    Editor --> PrintMirror["Semantic Print Mirror (#aksara-a4-print-sheet)"]
+    Editor --> PdfAPI["POST /api/export/pdf (PDFKit Vector Builder)"]
     Editor --> DocxAPI["POST /api/export/docx (OOXML Builder)"]
+    Editor --> PrintMirror["Semantic Print Mirror (#aksara-a4-print-sheet)"]
     Editor -. "Opt-in (NEXT_PUBLIC_ENABLE_AI=true)" .-> AiAPI["POST /api/ai/rewrite (Gemini / Fallback)"]
-    PrintMirror --> PDF["Vector A4 PDF (@media print)"]
+    PdfAPI --> PDF["Direct ATS-Safe .pdf Download"]
     DocxAPI --> DOCX["ATS-Safe .docx Download"]
+    PrintMirror --> PrintFallback["@media print Fallback (Ctrl+P)"]
 ```
 
 ### Repository Structure
@@ -69,13 +71,13 @@ aksara-cv/
 ├── vitest.config.mts          # Vitest ESM unit/integration test configuration
 └── src/
     ├── app/                   # App Router entry (/ editor, icon.svg, legacy redirects, robots/sitemap)
-    │   └── api/               # Route handlers (/api/export/docx, opt-in /api/ai/rewrite)
+    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, opt-in /api/ai/rewrite)
     ├── components/
     │   ├── ats/               # ATS score gauge & JD keyword gap diagnostics
     │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, drawers, modals & toast
     │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
     │   └── ui/                # Editorial UI primitives (Button, Input, AtsBadge, DossierCard)
-    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, docx-builder, export-pdf, rate-limit)
+    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, pdf-builder, docx-builder, export-pdf, rate-limit)
     ├── store/                 # Single-document Zustand store & IndexedDB/localStorage/memory adapter
     └── styles/                # Tailwind CSS v4 tokens, inline field cues & @media print rules
 ```
@@ -152,16 +154,23 @@ console.log(result.score, result.matchedKeywords, result.missingKeywords);
 // Example output: 93 ["Next.js", "TypeScript", "PostgreSQL"] ["Docker"]
 ```
 
-### 3. Generate an ATS-Safe Harvard `.docx` via API (`POST /api/export/docx`)
+### 3. Generate an ATS-Safe Harvard `.pdf` or `.docx` via API
 
 ```bash
+# Direct vector PDF (embedded Source Serif 4 fonts)
+curl -X POST http://localhost:3000/api/export/pdf \
+  -H "Content-Type: application/json" \
+  -d @cv-backup.json \
+  --output aksara-cv-harvard.pdf
+
+# Pure Harvard OOXML DOCX
 curl -X POST http://localhost:3000/api/export/docx \
   -H "Content-Type: application/json" \
   -d @cv-backup.json \
   --output aksara-cv-harvard.docx
 ```
 
-Returns `HTTP 200` with `Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document`, `HTTP 400` with localized Indonesian validation errors on malformed data, `HTTP 413` above 512 KB, or `HTTP 429` if rate-limited (`30 req/min` per IP).
+Returns `HTTP 200` with `Content-Type: application/pdf` (for `/api/export/pdf`) or `application/vnd.openxmlformats-officedocument.wordprocessingml.document` (for `/api/export/docx`), `HTTP 400` with localized Indonesian validation errors on malformed data, `HTTP 413` above 512 KB, or `HTTP 429` if rate-limited (`30 req/min` per IP).
 
 ---
 
@@ -173,7 +182,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (17 files, 72 tests)
+# Run the complete Vitest suite (19 files, 91 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks
