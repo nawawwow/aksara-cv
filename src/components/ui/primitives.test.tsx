@@ -1,6 +1,15 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AlertBanner, AtsBadge, Button, DossierCard, Input, Textarea } from "./index";
+import {
+  AksaraLogo,
+  AksaraMark,
+  AlertBanner,
+  AtsBadge,
+  Button,
+  DossierCard,
+  Input,
+  Textarea,
+} from "./index";
 
 describe("DESIGN.md UI primitives", () => {
   it("renders Button with 44px minimum height and triggers clicks unless disabled", () => {
@@ -67,5 +76,34 @@ describe("DESIGN.md UI primitives", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Gagal mengekspor dokumen.");
     expect(screen.getByRole("status")).toHaveTextContent("Draf tersimpan otomatis.");
+  });
+
+  it("renders AksaraLogo and AksaraMark with WCAG-calibrated emerald accents", () => {
+    const { container } = render(
+      <>
+        <AksaraLogo size="md" />
+        <AksaraMark variant="mark" theme="light" size={32} />
+        <AksaraMark variant="mark" theme="mono" size={24} />
+      </>
+    );
+
+    expect(screen.getByText("Aksara")).toBeInTheDocument();
+    expect(screen.getByText("CV")).toBeInTheDocument();
+
+    const svgs = container.querySelectorAll("svg");
+    expect(svgs).toHaveLength(3);
+    // Badge on dark #111827 tile uses calibrated #24B47E (6.68:1 AA)
+    expect(svgs[0]?.innerHTML).toContain("#24B47E");
+    // Open mark on light paper uses #0D6E4F (6.25:1 AA)
+    expect(svgs[1]?.innerHTML).toContain("#0D6E4F");
+    // Monochrome mark uses single #111827 ink with zero emerald
+    expect(svgs[2]?.innerHTML).not.toContain("#0D6E4F");
+    expect(svgs[2]?.innerHTML).not.toContain("#24B47E");
+  });
+
+  it("supports responsive AksaraLogo sizing for compact 360px mobile and desktop headers", () => {
+    const { container } = render(<AksaraLogo size="responsive" />);
+    const svg = container.querySelector("svg");
+    expect(svg).toHaveClass("h-7", "w-7", "md:h-9", "md:w-9");
   });
 });

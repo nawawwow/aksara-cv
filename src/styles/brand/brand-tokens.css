@@ -1,0 +1,95 @@
+/* =====================================================================
+ * Brand Design Tokens: AksaraCV (Segel Aksara Identity System)
+ * Aligned 1:1 with DESIGN.md, BRAND.md, and Tailwind CSS v4 globals.css
+ * ===================================================================== */
+
+:root {
+  /* Typography */
+  --brand-font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --brand-font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --brand-font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --brand-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Deep Emerald Stamp Scale */
+  --brand-emerald-50: #ecf3f1;
+  --brand-emerald-100: #d3e5df;
+  --brand-emerald-200: #aaccc1;
+  --brand-emerald-300: #7aaf9e;
+  --brand-emerald-400: #428e76;
+  --brand-emerald-500: #0d6e4f;
+  --brand-emerald-600: #0d6047;
+  --brand-emerald-700: #0c503e;
+  --brand-emerald-800: #0c4036;
+  --brand-emerald-900: #0b302d;
+  --brand-emerald-950: #0b2225;
+  --brand-emerald-on-dark: #24b47e;
+  --brand-primary: var(--brand-emerald-500);
+
+  /* Ink Charcoal Scale */
+  --brand-charcoal-50: #ecedee;
+  --brand-charcoal-100: #d4d5d8;
+  --brand-charcoal-200: #acaeb3;
+  --brand-charcoal-300: #7c8088;
+  --brand-charcoal-400: #454b57;
+  --brand-charcoal-500: #111827;
+  --brand-charcoal-600: #101725;
+  --brand-charcoal-700: #0f1523;
+  --brand-charcoal-800: #0e1421;
+  --brand-charcoal-900: #0c121f;
+  --brand-charcoal-950: #0b111d;
+  --brand-secondary: var(--brand-charcoal-500);
+
+  /* Amber Seal Accent Scale */
+  --brand-amber-50: #f9f1eb;
+  --brand-amber-100: #f2e0d3;
+  --brand-amber-200: #e5c3a9;
+  --brand-amber-300: #d6a078;
+  --brand-amber-400: #c4793f;
+  --brand-amber-500: #b45309;
+  --brand-amber-600: #9a490c;
+  --brand-amber-700: #7e3d0e;
+  --brand-amber-800: #623211;
+  --brand-amber-900: #462714;
+  --brand-amber-950: #2c1d17;
+  --brand-accent: var(--brand-amber-500);
+
+  /* Semantic WCAG 2.2 AA Signals */
+  --brand-pass: #0d6e4f;
+  --brand-warning: #b45309;
+  --brand-error: #b91c1c;
+
+  /* Editorial Surfaces & Text (Light Archival Paper Default) */
+  --surface-paper: #ffffff;
+  --surface-cotton: #faf9f6;
+  --surface-desk: #f3f1ec;
+  --border-hairline: #e5e7eb;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-placeholder: #6b7280;
+  --text-on-brand: #ffffff;
+}
+
+/* Optional Dark Surface Tokens (for external marketing / documentation portals) */
+[data-theme="dark"] {
+  --surface-paper: #111827;
+  --surface-cotton: #0f172a;
+  --surface-desk: #090d16;
+  --border-hairline: #1e293b;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-placeholder: #64748b;
+  --text-on-brand: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --surface-paper: #111827;
+    --surface-cotton: #0f172a;
+    --surface-desk: #090d16;
+    --border-hairline: #1e293b;
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-placeholder: #64748b;
+    --text-on-brand: #ffffff;
+  }
+}

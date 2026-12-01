@@ -7,6 +7,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-0D6E4F?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-0D6E4F?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Design System](https://img.shields.io/badge/Design_Spec-DESIGN.md-B45309?style=flat-square)](./DESIGN.md)
+[![Brand Book](https://img.shields.io/badge/Brand_Book-BRAND.md-0D6E4F?style=flat-square)](./BRAND.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-4B5563?style=flat-square)](./LICENSE)
 
 ---
@@ -64,6 +65,7 @@ flowchart LR
 ```text
 aksara-cv/
 ├── AGENTS.md                  # AI coding agent operational instructions
+├── BRAND.md                   # Segel Aksara brand book, verbal identity & asset taxonomy
 ├── CHANGELOG.md               # Keep a Changelog 1.1.0 release history
 ├── CONTRIBUTING.md            # Contribution, branching & commit standards
 ├── DESIGN.md                  # Normative design tokens & editorial UI guidelines
@@ -73,22 +75,25 @@ aksara-cv/
 ├── .github/workflows/ci.yml   # GitHub Actions CI verification pipeline
 ├── docs/                      # Architecture Decision Records (ADRs 0001–0005), PRD, RFC & QA plans
 ├── e2e/                       # Playwright desktop & mobile end-to-end test suite
+├── public/
+│   ├── brand/                 # Segel Aksara vector logos, symbols, PWA icons & 1200×630 OG card masters
+│   └── site.webmanifest       # Standalone PWA manifest (id-ID, #111827 / #FAF9F6)
 ├── next.config.ts             # Next.js 16 config, CSP/security headers & LAN dev origins
 ├── package.json               # Dependencies & npm scripts
 ├── playwright.config.ts       # Playwright runner configuration
 ├── vitest.config.mts          # Vitest ESM unit/integration test configuration
 └── src/
-    ├── app/                   # App Router entry (/ editor, /wawancara interview, icon.svg, legacy redirects, robots/sitemap)
+    ├── app/                   # App Router entry (/ editor, /wawancara, icon.svg, apple-icon.png, opengraph-image.png, redirects, robots/sitemap)
     │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, /api/ai/interview, /api/ai/tts, /api/ai/import-cv, opt-in /api/ai/rewrite)
     ├── components/
     │   ├── ats/               # ATS score gauge & JD keyword gap diagnostics
     │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, import modal, drawers, modals & toast
     │   ├── interview/         # Distraction-free /wawancara AI Career Coach & parallel-prefetch TTS hook
     │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
-    │   └── ui/                # Editorial UI primitives (Button, Input, AtsBadge, DossierCard)
+    │   └── ui/                # Brand lockups (AksaraLogo, AksaraMark) & UI primitives (Button, Input, AtsBadge, DossierCard)
     ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, ai-interview, ai-import, pdf-builder, docx-builder, export-pdf, rate-limit, request-ip)
     ├── store/                 # Single-document Zustand store & IndexedDB/localStorage/memory adapter
-    └── styles/                # Tailwind CSS v4 tokens, inline field cues & @media print rules
+    └── styles/                # Tailwind CSS v4 tokens, portable W3C/CSS brand tokens (styles/brand/), inline field cues & @media print rules
 ```
 
 ---
@@ -193,7 +198,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (25 files, 124 tests)
+# Run the complete Vitest suite (25 files, 126 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks
@@ -213,6 +218,7 @@ npm run build
 
 ## Documentation Index
 
+- **[BRAND.md](./BRAND.md):** Segel Aksara brand strategy, verbal identity, WCAG 2.2 AA color/type system, and brand asset governance.
 - **[DESIGN.md](./DESIGN.md):** Color tokens, typography scale, fixed A4 sheet geometry, and editorial UI rules.
 - **[CHANGELOG.md](./CHANGELOG.md):** Semantic Versioning release history following Keep a Changelog 1.1.0.
 - **[CONTRIBUTING.md](./CONTRIBUTING.md):** GitHub Flow branching, Conventional Commits, and PR verification rules.

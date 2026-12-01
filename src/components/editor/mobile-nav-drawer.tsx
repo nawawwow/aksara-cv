@@ -5,7 +5,6 @@ import {
   ArrowDown,
   ArrowUp,
   FileDown,
-  FileText,
   FileUp,
   Maximize2,
   Minus,
@@ -17,6 +16,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { AksaraLogo } from "@/components/ui";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import {
   CV_SECTION_KEYS,
@@ -120,12 +120,7 @@ export function MobileNavDrawer({
       >
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-outline px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary">
-              <FileText className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="text-sm font-bold tracking-tight text-primary">AksaraCV</span>
-          </div>
+          <AksaraLogo size="sm" />
           <button
             type="button"
             onClick={onClose}

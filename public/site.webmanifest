@@ -1,0 +1,22 @@
+{
+  "name": "AksaraCV — Editor CV Harvard ATS Gratis Tanpa Paywall",
+  "short_name": "AksaraCV",
+  "description": "Studio CV Harvard ATS bergaya Google Docs berbahasa Indonesia. Tulis langsung di lembar A4, susun lewat Wawancara AI atau impor PDF/DOCX, cek skor ATS di browser, dan unduh PDF/DOCX gratis tanpa paywall.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#111827",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/brand/icons/aksaracv_icon_pwa_dark_192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand/icons/aksaracv_icon_pwa_dark_512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
