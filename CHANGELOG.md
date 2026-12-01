@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Segel Aksara Brand Identity System, Responsive `AksaraLogo`, PWA Icons & OpenGraph Social Card (`BRAND.md`, `AksaraLogo`, `AksaraMark`, `public/brand/`, `src/styles/brand/`):** Introduced AksaraCV's complete **Segel Aksara** (_Script Seal_) Nib-A monogram fused with the Harvard horizontal baseline rule across `<AksaraLogo size="responsive" />` (in `DocsHeaderBar`, zero overflow at `360px` mobile) and `<AksaraLogo size="sm" />` (in `MobileNavDrawer`), explicit `Plus Jakarta Sans` weight `800` & `JetBrains Mono` weight `600` loading, calibrated WCAG 2.2 AA `--color-emerald-on-dark` (`#24B47E`, `6.68:1` on `#111827`), standalone PWA manifest (`/site.webmanifest`, `192×192` & `512×512` icons, `180×180` Apple Touch Icon, vector `/icon.svg`), refreshed `1200×630` OpenGraph/Twitter social card showcasing **Wawancara AI** and **Impor PDF & DOCX**, W3C DTCG `tokens.json` + valid framework-free `brand-tokens.css`, and the 5-part [BRAND.md](./BRAND.md) Brand Book.
+
 ## [1.7.1] - 2026-12-02
 
 ### Fixed
