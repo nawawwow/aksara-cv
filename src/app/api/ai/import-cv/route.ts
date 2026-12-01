@@ -11,12 +11,14 @@ import {
 import { escapeXmlTagContent, interviewDraftPatchSchema } from "@/lib/ai-interview";
 import { hasMeaningfulCvContent, type CvLocale } from "@/lib/cv-schema";
 import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const MAX_MULTIPART_BODY_BYTES = MAX_IMPORT_CV_BYTES + 256 * 1024;
 const MAX_DOCX_RAW_TEXT_CHARS = 32_000;
-const GEMINI_IMPORT_TIMEOUT_MS = 45_000;
+const GEMINI_IMPORT_TIMEOUT_MS = 55_000;
 const DEFAULT_IMPORT_MODEL = "gemini-4-hydrogen";
 
 const perIpLimiter = createSlidingWindowRateLimiter({
@@ -37,17 +39,14 @@ export function resetImportCvRateLimiter(): void {
   globalBurstLimiter.reset();
 }
 
-function getClientIp(request: Request): string {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+class UpstreamHttpError extends Error {
+  readonly status: number;
 
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
-    if (first) return first;
+  constructor(status: number) {
+    super(`Gemini HTTP ${status}`);
+    this.name = "UpstreamHttpError";
+    this.status = status;
   }
-
-  return "unknown";
 }
 
 function logImportTelemetry(params: {
@@ -56,6 +55,7 @@ function logImportTelemetry(params: {
   status: number;
   durationMs: number;
   rateLimited: boolean;
+  upstreamStatus?: number;
 }): void {
   console.info(
     JSON.stringify({
@@ -411,7 +411,7 @@ async function callGeminiImportParser(params: {
     });
 
     if (!response.ok) {
-      throw new Error(`Gemini HTTP ${response.status}`);
+      throw new UpstreamHttpError(response.status);
     }
 
     const payload = (await response.json()) as {
@@ -737,21 +737,29 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
   } catch (error) {
     const isAbort = error instanceof Error && error.name === "AbortError";
-    const status = isAbort ? 504 : 502;
+    const upstreamStatus = error instanceof UpstreamHttpError ? error.status : undefined;
+    const isUpstreamQuota = upstreamStatus === 429;
+    const status = isAbort ? 504 : isUpstreamQuota ? 429 : 502;
     logImportTelemetry({
       fileType: fileTypeLabel,
       bytes: fileBytes,
       status,
       durationMs: Date.now() - startedAt,
-      rateLimited: false,
+      rateLimited: isUpstreamQuota,
+      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
     });
     return NextResponse.json(
       {
         error: isAbort
           ? "Analisis file CV membutuhkan waktu terlalu lama. Silakan klik Coba Lagi."
-          : "Layanan Impor CV AI sedang sibuk atau mengalami gangguan sementara. Silakan klik Coba Lagi.",
+          : isUpstreamQuota
+            ? "Kuota sementara layanan Impor CV AI sedang penuh. Silakan tunggu sebentar lalu klik Coba Lagi."
+            : "Layanan Impor CV AI sedang sibuk atau mengalami gangguan sementara. Silakan klik Coba Lagi.",
       },
-      { status }
+      {
+        status,
+        ...(isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
+      }
     );
   }
 }

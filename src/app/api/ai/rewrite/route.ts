@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { buildLocalBulletSuggestions } from "@/lib/ai-fallback";
 import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
+
+export const runtime = "nodejs";
+export const maxDuration = 30;
 
 const MAX_REWRITE_BODY_BYTES = 8 * 1024;
 const GEMINI_TIMEOUT_MS = 8000;
@@ -42,17 +46,33 @@ export function resetRewriteRateLimiter(): void {
   globalBurstLimiter.reset();
 }
 
-function getClientIp(request: Request): string {
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+function buildRewriteGenerationConfig(modelName: string): Record<string, unknown> {
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: "application/json",
+    responseSchema: {
+      type: "OBJECT",
+      properties: {
+        suggestions: {
+          type: "ARRAY",
+          items: { type: "STRING" },
+        },
+      },
+      required: ["suggestions"],
+    },
+  };
 
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
-    if (first) return first;
+  if (/^gemini-4/i.test(modelName)) {
+    generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+  } else if (/^gemini-3/i.test(modelName)) {
+    generationConfig.thinkingConfig = { thinkingLevel: /pro/i.test(modelName) ? "LOW" : "MINIMAL" };
+  } else if (/^gemini-2\.5/i.test(modelName)) {
+    generationConfig.temperature = 0.4;
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  } else {
+    generationConfig.temperature = 0.4;
   }
 
-  return "unknown";
+  return generationConfig;
 }
 
 function logAiTelemetry(params: {
@@ -79,8 +99,9 @@ async function requestGeminiSuggestions(params: {
   role: string;
   rawText: string;
   targetKeywords?: string[];
+  signal?: AbortSignal;
 }): Promise<string[]> {
-  const { apiKey, modelName, role, rawText, targetKeywords } = params;
+  const { apiKey, modelName, role, rawText, targetKeywords, signal } = params;
   const keywordsText =
     targetKeywords && targetKeywords.length > 0 ? targetKeywords.join(", ") : "tidak ada";
 
@@ -95,6 +116,14 @@ async function requestGeminiSuggestions(params: {
   ].join("\n");
 
   const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
   const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   try {
@@ -110,20 +139,7 @@ async function requestGeminiSuggestions(params: {
       },
       body: JSON.stringify({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.4,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              suggestions: {
-                type: "ARRAY",
-                items: { type: "STRING" },
-              },
-            },
-            required: ["suggestions"],
-          },
-        },
+        generationConfig: buildRewriteGenerationConfig(modelName),
       }),
       signal: controller.signal,
     });
@@ -145,6 +161,7 @@ async function requestGeminiSuggestions(params: {
     return validatedOutput.suggestions;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onParentAbort);
   }
 }
 
@@ -254,7 +271,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       source: "fallback",
       rateLimited: false,
     });
-    return NextResponse.json({ suggestions, source: "fallback" }, { status: 200 });
+    return NextResponse.json(
+      { suggestions, source: "fallback" },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const modelName = process.env.AI_MODEL_NAME?.trim() || "gemini-2.5-flash";
@@ -266,6 +286,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       role,
       rawText,
       targetKeywords,
+      signal: request.signal,
     });
     logAiTelemetry({
       status: 200,
@@ -273,7 +294,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       source: "gemini",
       rateLimited: false,
     });
-    return NextResponse.json({ suggestions, source: "gemini" }, { status: 200 });
+    return NextResponse.json(
+      { suggestions, source: "gemini" },
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
   } catch {
     // Gracefully degrade to deterministic local suggestions when a server key fails,
     // while surfacing an explicit 502 error if the user's personal BYOK key failed.
@@ -287,7 +311,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       });
       return NextResponse.json(
         { suggestions, source: "fallback", fallbackReason: "upstream_unavailable" },
-        { status: 200 }
+        { status: 200, headers: { "Cache-Control": "no-store" } }
       );
     }
 

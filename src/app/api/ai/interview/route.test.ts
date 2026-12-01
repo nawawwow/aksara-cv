@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
-import { POST, resetInterviewRateLimiter } from "./route";
+import { maxDuration, POST, resetInterviewRateLimiter } from "./route";
 
 describe("POST /api/ai/interview", () => {
   const originalGeminiKey = process.env.GEMINI_API_KEY;
@@ -417,5 +417,41 @@ describe("POST /api/ai/interview", () => {
 
     expect(lastStatus).toBe(429);
     expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("permissively sanitizes partial draft contact fields in currentDocument, propagates upstream 429, and exports maxDuration=60", async () => {
+    expect(maxDuration).toBe(60);
+    process.env.GEMINI_API_KEY = "test-server-key";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("quota reached", { status: 429 }))
+    );
+
+    const draftWithPartialContact = {
+      ...createEmptyCvDraft(),
+      contact: {
+        email: "ahmad@",
+        phone: "+62 812",
+        location: "Jakarta",
+        linkedin: "not-a-url",
+        portfolio: "javascript:alert(1)",
+      },
+    };
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/ai/interview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.9" },
+        body: JSON.stringify({
+          action: "start",
+          currentDocument: draftWithPartialContact,
+          messages: [],
+        }),
+      })
+    );
+
+    // Must NOT fail with 400 validation error on partial contact fields; propagates upstream 429 cleanly
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
   });
 });

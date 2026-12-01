@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_IMPORT_CV_BYTES } from "@/lib/ai-import";
 import { SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import { buildCvDocxBuffer } from "@/lib/docx-builder";
-import { POST, resetImportCvRateLimiter } from "./route";
+import { maxDuration, POST, resetImportCvRateLimiter } from "./route";
 
 function makeMultipartRequest(file: File, ip = "10.3.0.1"): Request {
   const formData = new FormData();
@@ -317,5 +317,19 @@ describe("POST /api/ai/import-cv", () => {
 
     expect(lastStatus).toBe(429);
     expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
+  });
+
+  it("propagates upstream Gemini 429 quota limits as HTTP 429 and exports maxDuration=60", async () => {
+    expect(maxDuration).toBe(60);
+    process.env.GEMINI_API_KEY = "test-server-key";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("quota exceeded", { status: 429 }))
+    );
+
+    const validPdf = new File(["%PDF-1.4\n%%EOF"], "cv.pdf", { type: "application/pdf" });
+    const res = await POST(makeMultipartRequest(validPdf, "10.3.0.10"));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
   });
 });
