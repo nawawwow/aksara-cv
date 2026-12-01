@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -37,10 +38,12 @@ import {
   type InterviewTurnIntent,
   type InterviewTurnResponse,
 } from "@/lib/ai-interview";
+import { evaluateAtsScore } from "@/lib/ats-scorer";
 import { useCvStore } from "@/store/cv-store";
 import { readTtsMutedSnapshot, useInterviewTts } from "./use-interview-tts";
 
 const INTERVIEW_SESSION_STORAGE_KEY = "aksara-cv:interview-session-v1";
+const NATURAL_PREFETCH_BREATH_MS = 150;
 
 interface InterviewSessionState {
   messages: InterviewMessage[];
@@ -49,6 +52,7 @@ interface InterviewSessionState {
   stageLabel: string;
   readyToFinalize: boolean;
   lastIntent: InterviewTurnIntent;
+  currentTopicKey: string;
   currentTopicProbeCount: number;
   draftResult: InterviewFinalizeResponse | null;
 }
@@ -60,6 +64,7 @@ const EMPTY_SESSION: InterviewSessionState = {
   stageLabel: INTERVIEW_STAGES[0]!.label,
   readyToFinalize: false,
   lastIntent: "rapport",
+  currentTopicKey: "profile:intro",
   currentTopicProbeCount: 0,
   draftResult: null,
 };
@@ -70,6 +75,7 @@ type RetryAction =
       type: "chat";
       messages: InterviewMessage[];
       skipCurrentTopic: boolean;
+      currentTopicKey: string;
       currentTopicProbeCount: number;
     }
   | { type: "finalize"; messages: InterviewMessage[] };
@@ -93,6 +99,8 @@ function computeBubbleDelayMs(bubbleText: string): number {
 function computeNextProbeCount(params: {
   prevStage: InterviewStageKey;
   nextStage: InterviewStageKey;
+  prevTopicKey: string;
+  nextTopicKey: string;
   intent: InterviewTurnIntent;
   prevCount: number;
   skipped: boolean;
@@ -100,7 +108,12 @@ function computeNextProbeCount(params: {
   if (params.skipped || params.intent !== "probe_deeper") {
     return 0;
   }
-  return params.nextStage !== params.prevStage ? 1 : params.prevCount + 1;
+  const switchedTopic =
+    params.nextStage !== params.prevStage ||
+    (Boolean(params.nextTopicKey) &&
+      Boolean(params.prevTopicKey) &&
+      params.nextTopicKey !== params.prevTopicKey);
+  return switchedTopic ? 1 : params.prevCount + 1;
 }
 
 function extractResponseBubbles(payload: Partial<InterviewTurnResponse>): string[] {
@@ -175,6 +188,10 @@ function readInterviewSessionSnapshot(): InterviewSessionState {
           : INTERVIEW_STAGES[0]!.label,
       readyToFinalize: Boolean(parsed.readyToFinalize),
       lastIntent: parsedIntent,
+      currentTopicKey:
+        typeof parsed.currentTopicKey === "string" && parsed.currentTopicKey.trim().length > 0
+          ? parsed.currentTopicKey.trim()
+          : `${parsed.stage ?? "profile"}:intro`,
       currentTopicProbeCount:
         typeof parsed.currentTopicProbeCount === "number" && parsed.currentTopicProbeCount >= 0
           ? parsed.currentTopicProbeCount
@@ -233,8 +250,10 @@ function subscribeInterviewSession(listener: () => void): () => void {
 export function AiInterviewStudio() {
   const router = useRouter();
   const cvDoc = useCvStore((s) => s.document);
+  const jobDescription = useCvStore((s) => s.jobDescription);
   const hasHydrated = useCvStore((s) => s.hasHydrated);
   const updateDocument = useCvStore((s) => s.updateDocument);
+  const setJobDescription = useCvStore((s) => s.setJobDescription);
 
   const session = useSyncExternalStore(
     subscribeInterviewSession,
@@ -329,8 +348,10 @@ export function AiInterviewStudio() {
   }, [revealState, session.messages]);
 
   /**
-   * Synchronizes multi-bubble reveal with per-bubble Gemini 3.8 Flash TTS when unmuted,
-   * or bypasses the TTS service completely (0 requests / 0 tokens) when muted.
+   * Synchronizes multi-bubble reveal with Parallel Prefetch Gemini 3.8 Flash TTS when unmuted
+   * (starts all bubble fetches concurrently at t=0 so Bubble 1 plays immediately while Bubble 2-3
+   * finish in the background for near-zero transition gap), or bypasses TTS completely (0 calls)
+   * when muted.
    */
   const orchestrateBubbleReveal = useCallback(
     async (messageIndex: number, bubbles: string[]) => {
@@ -359,8 +380,18 @@ export function AiInterviewStudio() {
         isWaitingNextBubble: true,
       });
 
+      // Kick off all bubble TTS syntheses in parallel at t=0 sharing the sequence AbortController
+      const settled = bubbles.map(() => false);
+      const audioPromises = bubbles.map((bubbleText, idx) =>
+        fetchBubbleAudio(bubbleText, generation).then((res) => {
+          settled[idx] = true;
+          return res;
+        })
+      );
+
       const fallbackRemainingToText = (revealedCount: number) => {
-        if (!isGenerationCurrent(generation)) return;
+        // Abort any remaining parallel prefetches and revoke unused blob URLs before falling back
+        stopPlayback();
         if (revealedCount >= bubbles.length || prefersReducedMotion() || readTtsMutedSnapshot()) {
           setRevealState(null);
           return;
@@ -378,23 +409,28 @@ export function AiInterviewStudio() {
           return;
         }
 
-        // Show typing dots while synthesizing audio for bubble i
-        setRevealState({
-          messageIndex,
-          visibleCount: i,
-          mode: "tts",
-          isWaitingNextBubble: true,
-        });
-
-        const audioResult = await fetchBubbleAudio(bubbles[i]!, generation);
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          if (
-            audioResult.status === "ok" &&
-            typeof URL !== "undefined" &&
-            typeof URL.revokeObjectURL === "function"
-          ) {
-            URL.revokeObjectURL(audioResult.url);
+        if (i > 0 && settled[i]) {
+          // Bubble audio is already prefetched: brief natural conversational breath, zero dead wait
+          if (!prefersReducedMotion()) {
+            await new Promise<void>((resolve) =>
+              window.setTimeout(resolve, NATURAL_PREFETCH_BREATH_MS)
+            );
           }
+          if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+            return;
+          }
+        } else {
+          // Show typing dots only while awaiting synthesis of bubble i
+          setRevealState({
+            messageIndex,
+            visibleCount: i,
+            mode: "tts",
+            isWaitingNextBubble: true,
+          });
+        }
+
+        const audioResult = await audioPromises[i]!;
+        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
           return;
         }
 
@@ -433,7 +469,7 @@ export function AiInterviewStudio() {
         }
 
         if (playOutcome === "autoplay_blocked" || playOutcome === "error") {
-          // Avoid spending extra TTS tokens on remaining bubbles when browser blocks autoplay
+          // Stop any in-flight remaining prefetches & fall back smoothly to text pacing
           fallbackRemainingToText(i + 1);
           return;
         }
@@ -443,7 +479,7 @@ export function AiInterviewStudio() {
         setRevealState(null);
       }
     },
-    [beginSequence, fetchBubbleAudio, isGenerationCurrent, playAudioUrl]
+    [beginSequence, fetchBubbleAudio, isGenerationCurrent, playAudioUrl, stopPlayback]
   );
 
   // Auto-resize composer textarea without spawning a 1-line border-box scrollbar
@@ -471,6 +507,7 @@ export function AiInterviewStudio() {
       action: "start" | "chat";
       messages: InterviewMessage[];
       skipCurrentTopic: boolean;
+      currentTopicKey: string;
       currentTopicProbeCount: number;
     }) => {
       stopPlayback();
@@ -480,7 +517,8 @@ export function AiInterviewStudio() {
       setLastFailedAction(null);
 
       try {
-        const latestDoc = useCvStore.getState().document;
+        const latestState = useCvStore.getState();
+        const latestDoc = latestState.document;
         const previousSnapshot = readInterviewSessionSnapshot();
         const response = await fetch("/api/ai/interview", {
           method: "POST",
@@ -489,8 +527,10 @@ export function AiInterviewStudio() {
             action: params.action,
             cvLocale: latestDoc.cvLocale,
             currentDocument: latestDoc,
+            jobDescription: latestState.jobDescription,
             messages: params.messages,
             skipCurrentTopic: params.skipCurrentTopic,
+            currentTopicKey: params.currentTopicKey,
             currentTopicProbeCount: params.currentTopicProbeCount,
           }),
         });
@@ -512,9 +552,15 @@ export function AiInterviewStudio() {
           payload.intent && INTERVIEW_TURN_INTENTS.includes(payload.intent)
             ? payload.intent
             : "collect_fact";
+        const nextTopicKey =
+          typeof payload.topicKey === "string" && payload.topicKey.trim().length > 0
+            ? payload.topicKey.trim()
+            : nextStage;
         const nextProbeCount = computeNextProbeCount({
           prevStage: previousSnapshot.stage,
           nextStage,
+          prevTopicKey: previousSnapshot.currentTopicKey,
+          nextTopicKey,
           intent: nextIntent,
           prevCount: params.currentTopicProbeCount,
           skipped: params.skipCurrentTopic,
@@ -536,6 +582,7 @@ export function AiInterviewStudio() {
           stageLabel: payload.stageLabel ?? INTERVIEW_STAGES[0]!.label,
           readyToFinalize: Boolean(payload.readyToFinalize),
           lastIntent: nextIntent,
+          currentTopicKey: nextTopicKey,
           currentTopicProbeCount: nextProbeCount,
           draftResult: null,
         });
@@ -554,6 +601,7 @@ export function AiInterviewStudio() {
                 type: "chat",
                 messages: params.messages,
                 skipCurrentTopic: params.skipCurrentTopic,
+                currentTopicKey: params.currentTopicKey,
                 currentTopicProbeCount: params.currentTopicProbeCount,
               }
         );
@@ -572,7 +620,8 @@ export function AiInterviewStudio() {
       setLastFailedAction(null);
 
       try {
-        const latestDoc = useCvStore.getState().document;
+        const latestState = useCvStore.getState();
+        const latestDoc = latestState.document;
         const response = await fetch("/api/ai/interview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -580,6 +629,7 @@ export function AiInterviewStudio() {
             action: "finalize",
             cvLocale: latestDoc.cvLocale,
             currentDocument: latestDoc,
+            jobDescription: latestState.jobDescription,
             messages,
           }),
         });
@@ -602,6 +652,10 @@ export function AiInterviewStudio() {
           draftResult: {
             summaryMessage: payload.summaryMessage,
             highlights: Array.isArray(payload.highlights) ? payload.highlights : [],
+            targetJobDescription:
+              typeof payload.targetJobDescription === "string"
+                ? payload.targetJobDescription.trim()
+                : "",
             patch: payload.patch,
           },
         });
@@ -629,7 +683,8 @@ export function AiInterviewStudio() {
     startedOnceRef.current = true;
 
     let cancelled = false;
-    const latestDoc = useCvStore.getState().document;
+    const latestState = useCvStore.getState();
+    const latestDoc = latestState.document;
 
     void (async () => {
       try {
@@ -640,8 +695,10 @@ export function AiInterviewStudio() {
             action: "start",
             cvLocale: latestDoc.cvLocale,
             currentDocument: latestDoc,
+            jobDescription: latestState.jobDescription,
             messages: [],
             skipCurrentTopic: false,
+            currentTopicKey: "profile:intro",
             currentTopicProbeCount: 0,
           }),
         });
@@ -663,6 +720,11 @@ export function AiInterviewStudio() {
           payload.intent && INTERVIEW_TURN_INTENTS.includes(payload.intent)
             ? payload.intent
             : "rapport";
+        const nextStage: InterviewStageKey = payload.stage ?? "profile";
+        const nextTopicKey =
+          typeof payload.topicKey === "string" && payload.topicKey.trim().length > 0
+            ? payload.topicKey.trim()
+            : `${nextStage}:intro`;
 
         writeInterviewSession({
           messages: [
@@ -672,11 +734,12 @@ export function AiInterviewStudio() {
               bubbles: responseBubbles,
             },
           ],
-          stage: payload.stage ?? "profile",
+          stage: nextStage,
           stageIndex: payload.stageIndex ?? 1,
           stageLabel: payload.stageLabel ?? INTERVIEW_STAGES[0]!.label,
           readyToFinalize: Boolean(payload.readyToFinalize),
           lastIntent: nextIntent,
+          currentTopicKey: nextTopicKey,
           currentTopicProbeCount: 0,
           draftResult: null,
         });
@@ -723,6 +786,7 @@ export function AiInterviewStudio() {
       action: "chat",
       messages: nextMessages,
       skipCurrentTopic: false,
+      currentTopicKey: session.currentTopicKey,
       currentTopicProbeCount: session.currentTopicProbeCount,
     });
   };
@@ -748,6 +812,7 @@ export function AiInterviewStudio() {
       action: "chat",
       messages: nextMessages,
       skipCurrentTopic: true,
+      currentTopicKey: session.currentTopicKey,
       currentTopicProbeCount: 0,
     });
   };
@@ -765,6 +830,7 @@ export function AiInterviewStudio() {
         action: "start",
         messages: [],
         skipCurrentTopic: false,
+        currentTopicKey: "profile:intro",
         currentTopicProbeCount: 0,
       });
       return;
@@ -774,6 +840,7 @@ export function AiInterviewStudio() {
         action: "chat",
         messages: lastFailedAction.messages,
         skipCurrentTopic: lastFailedAction.skipCurrentTopic,
+        currentTopicKey: lastFailedAction.currentTopicKey,
         currentTopicProbeCount: lastFailedAction.currentTopicProbeCount,
       });
       return;
@@ -785,7 +852,11 @@ export function AiInterviewStudio() {
     if (!session.draftResult) return;
     stopPlayback();
     const patch = session.draftResult.patch;
+    const extractedJd = session.draftResult.targetJobDescription?.trim();
     updateDocument((doc) => mergeInterviewPatchIntoCv(doc, patch), { immediate: true });
+    if (extractedJd) {
+      setJobDescription(extractedJd);
+    }
     clearInterviewSession();
     router.push("/");
   };
@@ -813,6 +884,7 @@ export function AiInterviewStudio() {
       action: "start",
       messages: [],
       skipCurrentTopic: false,
+      currentTopicKey: "profile:intro",
       currentTopicProbeCount: 0,
     });
   };
@@ -826,6 +898,17 @@ export function AiInterviewStudio() {
 
   const changeSummaryItems = session.draftResult
     ? summarizeInterviewPatch(session.draftResult.patch)
+    : [];
+
+  const previewAts = useMemo(() => {
+    if (!session.draftResult) return null;
+    const previewDoc = mergeInterviewPatchIntoCv(cvDoc, session.draftResult.patch);
+    const effectiveJd = session.draftResult.targetJobDescription?.trim() || jobDescription;
+    return evaluateAtsScore(previewDoc, effectiveJd);
+  }, [cvDoc, jobDescription, session.draftResult]);
+
+  const previewAtsActionableWarnings = previewAts
+    ? previewAts.warnings.filter((w) => w.severity !== "pass").slice(0, 2)
     : [];
 
   return (
@@ -1027,6 +1110,64 @@ export function AiInterviewStudio() {
                   </p>
                 </div>
               </div>
+
+              {previewAts ? (
+                <div
+                  data-testid="interview-ats-preview"
+                  className="mt-4 rounded-md border border-outline bg-neutral/70 p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-primary">
+                      Estimasi Skor ATS
+                    </span>
+                    <span
+                      data-testid="interview-ats-score-badge"
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[12px] font-bold ${
+                        previewAts.score >= 80
+                          ? "border-tertiary/30 bg-tertiary/10 text-tertiary"
+                          : previewAts.score >= 60
+                            ? "border-warning/30 bg-warning/10 text-warning"
+                            : "border-error/30 bg-error/10 text-error"
+                      }`}
+                    >
+                      {previewAts.score}/100
+                    </span>
+                  </div>
+
+                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                    {[
+                      { label: "Kelengkapan", value: `${previewAts.breakdown.completeness}/30` },
+                      { label: "Metrik", value: `${previewAts.breakdown.impactMetrics}/20` },
+                      { label: "Kata Kerja", value: `${previewAts.breakdown.actionVerbs}/15` },
+                      { label: "Kata Kunci", value: `${previewAts.breakdown.keywordMatch}/25` },
+                      { label: "Format", value: `${previewAts.breakdown.formatting}/10` },
+                    ].map((metric) => (
+                      <div
+                        key={metric.label}
+                        className="rounded border border-outline/70 bg-surface px-2 py-1.5 text-center"
+                      >
+                        <div className="text-[10.5px] text-secondary">{metric.label}</div>
+                        <div className="font-mono text-[12px] font-semibold text-primary">
+                          {metric.value}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {previewAtsActionableWarnings.length > 0 ? (
+                    <ul className="mt-2.5 space-y-1 text-[12px] text-secondary">
+                      {previewAtsActionableWarnings.map((warning) => (
+                        <li key={warning.id} className="flex items-start gap-1.5">
+                          <span aria-hidden="true" className="text-warning">
+                            •
+                          </span>
+                          <span>{warning.message}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
 
               {changeSummaryItems.length > 0 ? (
                 <ul className="mt-4 space-y-1.5 rounded-md border border-outline bg-neutral/70 p-3 text-[13px]">

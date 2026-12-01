@@ -171,7 +171,7 @@ describe("POST /api/ai/tts", () => {
 
     let lastStatus = 0;
     let retryAfter: string | null = null;
-    for (let i = 0; i < 121; i += 1) {
+    for (let i = 0; i < 241; i += 1) {
       const res = await POST(
         new Request("http://localhost:3000/api/ai/tts", {
           method: "POST",

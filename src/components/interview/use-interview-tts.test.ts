@@ -136,4 +136,59 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     const { result: remounted } = renderHook(() => useInterviewTts());
     expect(remounted.current.isMuted).toBe(true);
   });
+
+  it("aborts all concurrent prefetched TTS fetches and revokes unused pending blob URLs together on mute", async () => {
+    const createUrlMock = vi.fn().mockReturnValue("blob:prefetched-1");
+    const revokeUrlMock = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createUrlMock,
+      revokeObjectURL: revokeUrlMock,
+    });
+
+    const capturedSignals: AbortSignal[] = [];
+    let callNum = 0;
+    const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+      callNum += 1;
+      const sig = init?.signal;
+      if (sig) capturedSignals.push(sig);
+      // Bubble 1 finishes quickly (creating a pending blob URL); Bubbles 2 & 3 remain in-flight
+      if (callNum === 1) {
+        return Promise.resolve(
+          new Response(new Uint8Array([82, 73, 70, 70]), {
+            status: 200,
+            headers: { "Content-Type": "audio/wav" },
+          })
+        );
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        sig?.addEventListener("abort", () => {
+          const abortErr = new Error("Aborted");
+          abortErr.name = "AbortError";
+          reject(abortErr);
+        });
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useInterviewTts());
+    const gen = result.current.beginSequence();
+    const p1 = result.current.fetchBubbleAudio("Bubble 1", gen);
+    const p2 = result.current.fetchBubbleAudio("Bubble 2", gen);
+    const p3 = result.current.fetchBubbleAudio("Bubble 3", gen);
+
+    await expect(p1).resolves.toEqual({ status: "ok", url: "blob:prefetched-1" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(capturedSignals).toHaveLength(3);
+    expect(capturedSignals.every((s) => !s.aborted)).toBe(true);
+
+    act(() => {
+      result.current.toggleMute();
+    });
+
+    expect(capturedSignals.every((s) => s.aborted)).toBe(true);
+    expect(revokeUrlMock).toHaveBeenCalledWith("blob:prefetched-1");
+    await expect(p2).resolves.toEqual({ status: "muted" });
+    await expect(p3).resolves.toEqual({ status: "muted" });
+  });
 });

@@ -63,6 +63,15 @@ function subscribeTtsMuted(listener: () => void): () => void {
   };
 }
 
+function safeRevokeObjectUrl(url: string | null): void {
+  if (!url || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    // Ignore revoke errors
+  }
+}
+
 export type FetchBubbleAudioResult =
   { status: "ok"; url: string } | { status: "muted" | "aborted" | "error" };
 
@@ -70,15 +79,16 @@ export type PlayAudioResult = "ended" | "stopped" | "autoplay_blocked" | "error"
 
 /**
  * Manages Gemini 3.8 Flash TTS audio synthesis and playback for /wawancara.
- * Enforces a hard service disconnect when muted: zero /api/ai/tts calls are fired
- * and any in-flight TTS request is aborted immediately to save API tokens.
+ * Supports concurrent per-turn prefetching via a shared sequence AbortController
+ * while enforcing a hard service disconnect when muted (zero /api/ai/tts calls).
  */
 export function useInterviewTts() {
   const isMuted = useSyncExternalStore(subscribeTtsMuted, readTtsMutedSnapshot, () => false);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   const generationRef = useRef(0);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const sequenceAbortRef = useRef<AbortController | null>(null);
+  const pendingObjectUrlsRef = useRef<Set<string>>(new Set());
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
   const resolvePlaybackRef = useRef<((result: PlayAudioResult) => void) | null>(null);
@@ -100,13 +110,7 @@ export function useInterviewTts() {
 
     const url = activeObjectUrlRef.current;
     activeObjectUrlRef.current = null;
-    if (url && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {
-        // Ignore revoke errors
-      }
-    }
+    safeRevokeObjectUrl(url);
 
     const resolve = resolvePlaybackRef.current;
     resolvePlaybackRef.current = null;
@@ -116,8 +120,8 @@ export function useInterviewTts() {
   const stopPlayback = useCallback(() => {
     generationRef.current += 1;
 
-    const controller = abortControllerRef.current;
-    abortControllerRef.current = null;
+    const controller = sequenceAbortRef.current;
+    sequenceAbortRef.current = null;
     if (controller) {
       try {
         controller.abort();
@@ -126,11 +130,17 @@ export function useInterviewTts() {
       }
     }
 
+    for (const pendingUrl of pendingObjectUrlsRef.current) {
+      safeRevokeObjectUrl(pendingUrl);
+    }
+    pendingObjectUrlsRef.current.clear();
+
     cleanupActiveAudio("stopped");
   }, [cleanupActiveAudio]);
 
   const beginSequence = useCallback((): number => {
     stopPlayback();
+    sequenceAbortRef.current = new AbortController();
     return generationRef.current;
   }, [stopPlayback]);
 
@@ -161,20 +171,19 @@ export function useInterviewTts() {
         return { status: "aborted" };
       }
 
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
+      // Share the sequence AbortController so all concurrent bubble prefetches abort together on Mute
+      if (!sequenceAbortRef.current) {
+        sequenceAbortRef.current = new AbortController();
+      }
+      const signal = sequenceAbortRef.current.signal;
 
       try {
         const response = await fetch("/api/ai/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: trimmed }),
-          signal: controller.signal,
+          signal,
         });
-
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
-        }
 
         if (readTtsMutedSnapshot()) {
           return { status: "muted" };
@@ -202,11 +211,9 @@ export function useInterviewTts() {
         }
 
         const url = URL.createObjectURL(blob);
+        pendingObjectUrlsRef.current.add(url);
         return { status: "ok", url };
       } catch (error) {
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
-        }
         if (readTtsMutedSnapshot()) {
           return { status: "muted" };
         }
@@ -224,23 +231,16 @@ export function useInterviewTts() {
 
   const playAudioUrl = useCallback(
     async (url: string, generation: number): Promise<PlayAudioResult> => {
-      const revokeUnused = () => {
-        if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
-          try {
-            URL.revokeObjectURL(url);
-          } catch {
-            // Ignore revoke errors
-          }
-        }
-      };
+      // Transfer ownership from pending prefetch pool to active audio lifecycle
+      pendingObjectUrlsRef.current.delete(url);
 
       if (readTtsMutedSnapshot() || generationRef.current !== generation) {
-        revokeUnused();
+        safeRevokeObjectUrl(url);
         return "stopped";
       }
 
       if (typeof Audio === "undefined") {
-        revokeUnused();
+        safeRevokeObjectUrl(url);
         return "error";
       }
 
@@ -269,7 +269,7 @@ export function useInterviewTts() {
     [cleanupActiveAudio]
   );
 
-  // Stop playback and abort any in-flight TTS fetch when leaving /wawancara
+  // Stop playback, abort all prefetches, and revoke any unused blob URLs when leaving /wawancara
   useEffect(() => {
     return () => {
       stopPlayback();
