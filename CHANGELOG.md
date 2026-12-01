@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
 ### Added
 
 - **Undo / Redo History & Keyboard Shortcuts:** In-memory undo/redo stack (up to 50 snapshots, `600ms` typing coalescing within the same field, and immediate snapshots for structural edits, sample loads, JSON imports, and sheet resets) accessible via Google Docs-style toolbar buttons, `MobileNavDrawer` touch controls, and guarded `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` (`Cmd` on macOS) shortcuts that never leak into open modals or drawers.
