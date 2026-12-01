@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-02
+
 ### Added
 
 - **AI-Powered PDF & DOCX CV Import (`CvImportModal` & `POST /api/ai/import-cv`):** Added direct **Impor CV** triggers in the Tier 2 desktop toolbar (icon-only at `md` tablet width to preserve single-row alignment, labeled at `lg+`), desktop `File` menu, and `MobileNavDrawer` (`44px` touch target) opening an accessible drag-and-drop modal (`useDialogA11y`, `4 MB` limit for Vercel Serverless compatibility). PDFs are parsed natively via multimodal `gemini-4-hydrogen` `inlineData` (supporting 1-column, 2-column Canva, and scanned PDFs) and DOCX files are extracted server-side via `mammoth` into a validated Pure Harvard `CvDocument` with auto-detected `ID`/`EN` locale, live deterministic `Estimasi Skor ATS` preview, automatic hiding of empty optional sections, `ConfirmDialog` overwrite guard, and 1-step Undo (`Ctrl+Z`).
@@ -116,7 +118,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/nawawwow/aksara-cv/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/nawawwow/aksara-cv/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/nawawwow/aksara-cv/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nawawwow/aksara-cv/compare/v1.4.0...v1.5.0
