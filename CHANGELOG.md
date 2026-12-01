@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-01
+
 ### Changed
 
 - **Centered Bubble-Free Loading Indicators on `/wawancara` (`AiInterviewStudio`):** Centered all spinner status indicators (_Menyiapkan obrolan wawancara CV..._, _Sedang menyimak..._, and _Menyusun ringkasan profil CV kamu..._) directly in the editorial chat canvas without chat-bubble borders, backgrounds, or shadows.
@@ -110,7 +112,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/nawawwow/aksara-cv/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/nawawwow/aksara-cv/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/nawawwow/aksara-cv/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nawawwow/aksara-cv/compare/v1.3.0...v1.4.0
