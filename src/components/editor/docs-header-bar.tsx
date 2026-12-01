@@ -423,8 +423,8 @@ export function DocsHeaderBar({
             isHeaderMinimized ? "border-t-0" : "border-t border-outline/80"
           }`}
         >
-          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-6">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 lg:gap-2 lg:px-6">
+            <div className="flex flex-wrap items-center gap-1 lg:gap-1.5">
               {/* Undo / Redo History Buttons */}
               <div
                 role="group"
@@ -437,7 +437,7 @@ export function DocsHeaderBar({
                   disabled={!canUndo}
                   aria-label="Urungkan perubahan (Ctrl+Z)"
                   title="Urungkan (Ctrl+Z)"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent lg:h-9 lg:w-9"
                 >
                   <Undo2 className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -447,13 +447,16 @@ export function DocsHeaderBar({
                   disabled={!canRedo}
                   aria-label="Ulangi perubahan (Ctrl+Shift+Z)"
                   title="Ulangi (Ctrl+Shift+Z)"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-transparent text-primary transition-colors hover:border-outline hover:bg-surface disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-transparent disabled:hover:bg-transparent lg:h-9 lg:w-9"
                 >
                   <Redo2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              <span className="mx-0.5 h-4 w-px bg-outline" aria-hidden="true" />
+              <span
+                className="mx-0.5 hidden h-4 w-px bg-outline lg:inline-block"
+                aria-hidden="true"
+              />
 
               {/* Google Docs-style Compact Zoom Dropdown */}
               <div className="relative">
@@ -465,7 +468,7 @@ export function DocsHeaderBar({
                   aria-label={`Tingkat zoom saat ini ${zoom.zoomPercent}%`}
                   title="Zoom lembar A4 (Ctrl +, Ctrl -, Ctrl 0)"
                   onClick={() => setOpenMenu(openMenu === "zoom" ? null : "zoom")}
-                  className="tabular-metric inline-flex min-h-[36px] min-w-[68px] items-center justify-center gap-1 rounded-sm border border-transparent px-2 font-mono text-[12px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface"
+                  className="tabular-metric inline-flex min-h-[36px] min-w-[60px] items-center justify-center gap-1 rounded-sm border border-transparent px-1.5 font-mono text-[12px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:min-w-[68px] lg:px-2"
                 >
                   <span>{zoom.zoomPercent}%</span>
                   <ChevronDown className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
@@ -556,7 +559,10 @@ export function DocsHeaderBar({
                 ) : null}
               </div>
 
-              <span className="mx-0.5 h-4 w-px bg-outline" aria-hidden="true" />
+              <span
+                className="mx-0.5 hidden h-4 w-px bg-outline lg:inline-block"
+                aria-hidden="true"
+              />
 
               {/* Compact File Menu (JSON Backup & Reset) */}
               <div className="relative">
@@ -565,7 +571,7 @@ export function DocsHeaderBar({
                   aria-expanded={openMenu === "file"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "file" ? null : "file")}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                   <span>File</span>
@@ -644,7 +650,7 @@ export function DocsHeaderBar({
                   aria-expanded={openMenu === "samples"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "samples" ? null : "samples")}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
                   <span>Muat Contoh</span>
@@ -690,7 +696,7 @@ export function DocsHeaderBar({
                   aria-expanded={openMenu === "sections"}
                   aria-haspopup="menu"
                   onClick={() => setOpenMenu(openMenu === "sections" ? null : "sections")}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-transparent px-2.5 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-sm border border-transparent px-2 text-[12.5px] font-semibold text-primary transition-colors hover:border-outline hover:bg-surface lg:gap-1.5 lg:px-2.5"
                 >
                   <LayoutList className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
                   <span>
@@ -769,7 +775,7 @@ export function DocsHeaderBar({
               </div>
 
               <span
-                className="mx-1 hidden h-4 w-px bg-outline sm:inline-block"
+                className="mx-1 hidden h-4 w-px bg-outline lg:inline-block"
                 aria-hidden="true"
               />
 
@@ -807,10 +813,10 @@ export function DocsHeaderBar({
             </div>
 
             {/* Right side: Live A4 page count & interactive ATS Score trigger */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 lg:gap-2">
               <span
                 data-testid="a4-page-count-badge"
-                className={`inline-flex rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium ${
+                className={`hidden rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium lg:inline-flex ${
                   pageCount > 1
                     ? "border-warning/40 bg-warning/10 text-warning"
                     : "border-outline bg-surface text-secondary"
@@ -822,10 +828,11 @@ export function DocsHeaderBar({
               <button
                 type="button"
                 onClick={onOpenAtsDrawer}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-outline bg-surface px-3 py-1 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary hover:bg-neutral"
+                aria-label={`Skor ATS ${atsScore} dari 100`}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-outline bg-surface px-2.5 py-1 text-[12px] font-semibold text-primary transition-colors hover:border-tertiary hover:bg-neutral lg:px-3"
               >
                 <Gauge className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
-                <span>Skor ATS</span>
+                <span className="hidden lg:inline">Skor ATS</span>
                 <AtsBadge variant={scoreVariant} className="px-1.5 py-0 text-[11px]">
                   {atsScore}/100
                 </AtsBadge>
