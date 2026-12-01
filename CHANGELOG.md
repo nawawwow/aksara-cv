@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Direct Vector PDF Download (`POST /api/export/pdf`):** Clicking _Unduh PDF_ now generates and downloads an ATS-compliant, selectable-text Pure Harvard A4 `.pdf` directly (with embedded `Source Serif 4` fonts, clickable contact links, and custom filename support) without opening the browser's Print dialog.
+
+### Fixed
+
+- **1:1 Editor Canvas vs. PDF Visual & Pagination Parity:** Replaced fixed `ch`-width and single-line clipped inputs on the A4 editor sheet with glyph-accurate mirror-span auto-sizing (`InlineAutoWidthInput`) and auto-wrapping fields (`InlineTextarea singleLineWrap`), aligned `line-height`/`gap`/`px-0` typography and `IPK:`/`GPA:` Education formatting, synchronized bullet-level page-break rules across the editor, `@media print`, and direct PDF builder, omitted phantom empty Education bullets, fixed dangling `·` separators on wrapped contact lines, and removed the extra trailing period on Skills.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

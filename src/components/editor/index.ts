@@ -6,8 +6,10 @@ export { ErrorToast, type ErrorToastItem, type ErrorToastProps } from "./error-t
 export { ExportFilenameDialog, type ExportFilenameDialogProps } from "./export-filename-dialog";
 export { HarvardInlineSheet, type HarvardInlineSheetProps } from "./harvard-inline-sheet";
 export {
+  InlineAutoWidthInput,
   InlineText,
   InlineTextarea,
+  type InlineAutoWidthInputProps,
   type InlineTextProps,
   type InlineTextareaProps,
 } from "./inline-fields";

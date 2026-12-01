@@ -6,7 +6,7 @@ Operational instructions for AI coding agents working in `aksara-cv`, a local-fi
 
 - **Stack:** Next.js 16 (App Router), React 19, TypeScript 6 (`strict: true`), Tailwind CSS v4, Zustand v5 + IndexedDB, Zod v4, `docx`, Vitest v5, Playwright.
 - **Entry & UI:** `src/app/page.tsx` -> `src/components/editor/cv-editor-workspace.tsx` (single-document actual-fit `794×1123px` A4 canvas, `useA4Pagination`, `useCanvasZoom`, `DocsHeaderBar`, `MobileNavDrawer`, `SamplePreviewModal`, `ExportFilenameDialog`, `AtsDrawer`, `ConfirmDialog`, `ErrorToast`). Legacy routes (`/buat-cv`, `/template-ats`, `/cek-ats`) redirect to `/`.
-- **Export & Print:** `src/components/preview/cv-preview.tsx` (`#aksara-a4-print-sheet`) for `@media print` vector PDF; `src/lib/docx-builder.ts` + `src/app/api/export/docx/route.ts` for Pure Harvard OOXML `.docx`.
+- **Export & Print:** `src/lib/pdf-builder.ts` + `src/app/api/export/pdf/route.ts` for direct ATS-safe vector `.pdf` downloads (embedded `Source Serif 4`); `src/components/preview/cv-preview.tsx` (`#aksara-a4-print-sheet`) for `@media print` parity; `src/lib/docx-builder.ts` + `src/app/api/export/docx/route.ts` for Pure Harvard OOXML `.docx`.
 - **State & Domain:** `src/store/cv-store.ts` (Zustand + `indexeddb-storage.ts`), `src/lib/cv-schema.ts`, `src/lib/ats-scorer.ts`.
 - **Opt-In AI Co-Writer:** Disabled by default (`NEXT_PUBLIC_ENABLE_AI=false`); activates only when `NEXT_PUBLIC_ENABLE_AI === "true"`.
 - **Pointers:** See [README.md](./README.md), [DESIGN.md](./DESIGN.md), [CHANGELOG.md](./CHANGELOG.md), [CONTRIBUTING.md](./CONTRIBUTING.md), and [docs/adr/](./docs/adr/).

@@ -103,12 +103,16 @@
   }
 
   #aksara-a4-print-sheet h2,
-  #aksara-a4-sheet h2 {
+  #aksara-a4-sheet h2,
+  .cv-entry-header {
     break-after: avoid;
     page-break-after: avoid;
   }
 
-  .cv-entry {
+  .cv-entry-header,
+  .cv-entry-keep,
+  #aksara-a4-print-sheet li,
+  #aksara-a4-sheet li {
     break-inside: avoid;
     page-break-inside: avoid;
   }
