@@ -603,4 +603,118 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     expect(hasOverflow).toBe(false);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("imports a PDF CV via CvImportModal with ATS score preview, auto-detected locale, and 1-step Undo", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await page.route("**/api/ai/import-cv", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          fileType: "pdf",
+          detectedLocale: "en",
+          warnings: [],
+          document: {
+            id: "aksara-cv-document",
+            draftTitle: "CV Harvard",
+            updatedAt: new Date().toISOString(),
+            templateId: "harvard",
+            cvLocale: "en",
+            hiddenSections: ["projects", "organizations", "certifications"],
+            fullName: "Bagas Mahendra",
+            headline: "Platform Engineer · Kubernetes & Go",
+            contact: {
+              email: "bagas@example.com",
+              phone: "+62 812-9000-1111",
+              location: "Jakarta, Indonesia",
+              linkedin: "https://linkedin.com/in/bagasmahendra",
+              portfolio: "",
+            },
+            summary:
+              "Platform Engineer with 4 years of experience operating Kubernetes clusters and Go services at 99.95% SLA.",
+            experiences: [
+              {
+                id: "exp-1",
+                company: "PT Awan Cepat",
+                role: "Platform Engineer",
+                location: "Jakarta",
+                period: "2022 - Present",
+                highlights: [
+                  "Engineered CI/CD pipelines across 25 microservices reducing deploy lead time by 60%.",
+                ],
+              },
+            ],
+            projects: [],
+            educations: [
+              {
+                id: "edu-1",
+                institution: "Universitas Gadjah Mada",
+                degree: "B.Sc.",
+                fieldOfStudy: "Computer Science",
+                location: "Yogyakarta",
+                period: "2018 - 2022",
+                gpa: "3.80/4.00",
+                highlights: [],
+              },
+            ],
+            organizations: [],
+            skills: ["Kubernetes", "Go", "Docker", "Terraform"],
+            certifications: [],
+          },
+        }),
+      });
+    });
+
+    await page.goto("/");
+
+    const desktopImportBtn = page.getByTestId("toolbar-import-cv-button");
+    if (await desktopImportBtn.isVisible()) {
+      await desktopImportBtn.click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: /Impor CV \(PDF \/ DOCX\)/i }).click();
+    }
+
+    const modal = page.getByRole("dialog", { name: /Impor CV \(PDF \/ DOCX\)/i });
+    await expect(modal).toBeVisible();
+
+    await modal.getByTestId("cv-import-file-input").setInputFiles({
+      name: "Bagas-Mahendra-CV.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n%%EOF"),
+    });
+
+    await expect(modal.getByTestId("import-ats-preview")).toBeVisible();
+    await expect(modal.getByTestId("import-ats-score-badge")).toContainText("/100");
+    await expect(modal.getByTestId("import-detected-locale")).toHaveText("English");
+
+    await modal.getByRole("button", { name: /Terapkan ke Lembar CV/i }).click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByLabel("Nama Lengkap")).toHaveValue("Bagas Mahendra");
+
+    // Undo restores blank sheet in 1 step
+    const desktopUndo = page.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i });
+    if (await desktopUndo.isVisible()) {
+      await desktopUndo.click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: "Urungkan perubahan" }).click();
+      await drawer.getByRole("button", { name: /Tutup menu editor/i }).click();
+    }
+    await expect(page.getByLabel("Nama Lengkap")).toHaveValue("");
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasOverflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
 });

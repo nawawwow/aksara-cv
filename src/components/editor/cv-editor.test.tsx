@@ -621,4 +621,82 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     expect(remountedHeader).toHaveAttribute("data-header-minimized", "false");
     expect(window.localStorage.getItem("aksara-cv:header-minimized")).toBe("0");
   });
+
+  it("imports a PDF/DOCX CV via CvImportModal with client validation, Retry on 503, ATS preview, ConfirmDialog guard, auto-locale switch, and 1-step Undo", async () => {
+    const importedDoc = {
+      ...structuredClone(SAMPLE_CV_DRAFTS[0]!),
+      id: "aksara-cv-document",
+      cvLocale: "en" as const,
+      fullName: "Dewi Anggraini",
+      headline: "Cloud Infrastructure Engineer",
+    };
+
+    let attempt = 0;
+    const fetchMock = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({
+            error:
+              "Layanan Impor CV AI sedang tidak tersedia karena konfigurasi GEMINI_API_KEY server belum aktif.",
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          document: importedDoc,
+          detectedLocale: "en",
+          fileType: "pdf",
+          warnings: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Populate active sheet first so ConfirmDialog overwrite guard is verified
+    useCvStore.getState().updateDocument({ fullName: "Nama Lama" }, { immediate: true });
+    render(<CvEditorWorkspace />);
+
+    fireEvent.click(screen.getByTestId("toolbar-import-cv-button"));
+    const dialog = screen.getByRole("dialog", { name: /Impor CV \(PDF \/ DOCX\)/i });
+    expect(dialog).toBeInTheDocument();
+
+    // 1. Unsupported extension rejected immediately client-side without calling API
+    const fileInput = within(dialog).getByTestId("cv-import-file-input");
+    const badFile = new File(["plain text"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(/Format file tidak didukung/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // 2. Upload valid PDF -> first attempt returns 503 -> Retry succeeds and shows preview + ATS badge
+    const validPdf = new File(["%PDF-1.4\n%%EOF"], "Dewi-CV.pdf", { type: "application/pdf" });
+    fireEvent.change(fileInput, { target: { files: [validPdf] } });
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(/GEMINI_API_KEY/i);
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /Coba Lagi/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByTestId("import-ats-preview")).toBeInTheDocument();
+    });
+    expect(within(dialog).getByTestId("import-ats-score-badge")).toHaveTextContent(/\/100$/);
+    expect(within(dialog).getByTestId("import-detected-locale")).toHaveTextContent("English");
+
+    // 3. Apply triggers ConfirmDialog because active sheet already has content
+    fireEvent.click(within(dialog).getByRole("button", { name: /Terapkan ke Lembar CV/i }));
+    const confirm = screen.getByRole("alertdialog", {
+      name: /Timpa lembar CV dengan file impor/i,
+    });
+    expect(confirm).toHaveTextContent(/file CV PDF/i);
+    fireEvent.click(within(confirm).getByRole("button", { name: /Ya, Impor CV/i }));
+
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Dewi Anggraini");
+    expect(useCvStore.getState().document.cvLocale).toBe("en");
+
+    // 4. Undo restores previous sheet in 1 step
+    fireEvent.click(screen.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i }));
+    expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Nama Lama");
+  });
 });
