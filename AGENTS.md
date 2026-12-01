@@ -41,7 +41,7 @@ Always run targeted single tests first before running the entire suite:
 - **Strict 1:1 A4 Print Parity:** `#aksara-a4-editor-sheet` MUST remain fixed at `794px` width with `rounded-none` (`0px`) and zero HTML `<table>` layouts. Floating inline controls MUST consume `0px` in normal document flow.
 - **Accessibility (WCAG 2.2 AA):** All modals and drawers MUST use `src/components/editor/use-dialog-a11y.ts` (initial focus, `Tab` trap, focus restoration, body scroll lock). Mobile navbar buttons MUST stay `>= 44px`; desktop/floating controls `>= 24×24px`; inline placeholders `#6b7280` (`4.83:1`).
 - **Destructive Actions:** Document-level destructive and overwrite actions (_Kosongkan Lembar Ini_, overwriting a populated sheet via _Muat Contoh_ or _Impor Cadangan JSON_) MUST be guarded by `ConfirmDialog` and remain reversible via Undo (`Ctrl+Z`).
-- **Commits & PRs:** Follow GitHub Flow, Conventional Commits 1.0.0, and semi-linear merges into `main`. Verify `format:check`, `lint`, `typecheck`, `test`, and `test:e2e` before opening a PR.
+- **Commits, Versioning & PRs:** Follow GitHub Flow, Conventional Commits 1.0.0, and semi-linear merges into `main`. Every user-facing merge into `main` (`feat`, `fix`, `perf`, breaking) MUST bump the SemVer version (automated via `.github/workflows/release-please.yml` + `release-please-config.json`); internal-only merges (`docs`, `chore`, `ci`, `test`, internal `refactor`) do not bump the version. Verify `format:check`, `lint`, `typecheck`, `test`, and `test:e2e` before opening a PR.
 
 ## Boundaries & "Never Do" Rules
 
