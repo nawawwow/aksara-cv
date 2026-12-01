@@ -555,4 +555,53 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     fireEvent.click(screen.getByRole("button", { name: /Urungkan perubahan \(Ctrl\+Z\)/i }));
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
   });
+
+  it("minimizes and restores the Tier 1 navbar like Google Docs via chevron button and Ctrl+Shift+F, persists preference, and exposes PDF/DOCX in File menu", () => {
+    const { container, unmount } = render(<CvEditorWorkspace />);
+
+    const header = container.querySelector("header");
+    const tier1 = container.querySelector("#aksara-header-tier-1");
+    expect(header).toHaveAttribute("data-header-minimized", "false");
+    expect(tier1).toHaveAttribute("data-collapsed", "false");
+
+    const minimizeBtn = screen.getByRole("button", {
+      name: /Sembunyikan baris navigasi atas/i,
+    });
+    expect(minimizeBtn).toHaveAttribute("aria-expanded", "true");
+    expect(minimizeBtn).toHaveAttribute("aria-controls", "aksara-header-tier-1");
+
+    // 1. Click chevron to minimize Tier 1 navbar
+    fireEvent.click(minimizeBtn);
+    expect(header).toHaveAttribute("data-header-minimized", "true");
+    expect(tier1).toHaveAttribute("data-collapsed", "true");
+    expect(window.localStorage.getItem("aksara-cv:header-minimized")).toBe("1");
+
+    const expandBtn = screen.getByRole("button", {
+      name: /Tampilkan baris navigasi atas/i,
+    });
+    expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+
+    // 2. While minimized, File menu still provides direct access to Unduh PDF & Unduh DOCX
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
+    expect(screen.getByRole("menuitem", { name: /^Unduh DOCX$/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Unduh PDF$/i }));
+    const exportDialog = screen.getByRole("dialog", { name: /Unduh Dokumen PDF/i });
+    expect(exportDialog).toBeInTheDocument();
+
+    // 3. Ctrl+Shift+F must NOT leak while a modal dialog is open
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    expect(header).toHaveAttribute("data-header-minimized", "true");
+    fireEvent.click(within(exportDialog).getByRole("button", { name: /^Batal$/i }));
+    unmount();
+
+    // 4. Remounting restores the minimized preference from localStorage
+    const remounted = render(<CvEditorWorkspace />);
+    const remountedHeader = remounted.container.querySelector("header");
+    expect(remountedHeader).toHaveAttribute("data-header-minimized", "true");
+
+    // 5. Pressing Ctrl+Shift+F on desktop canvas restores Tier 1 navbar cleanly
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    expect(remountedHeader).toHaveAttribute("data-header-minimized", "false");
+    expect(window.localStorage.getItem("aksara-cv:header-minimized")).toBe("0");
+  });
 });
