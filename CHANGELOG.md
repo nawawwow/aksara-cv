@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **1:1 Pure Harvard DOCX vs. Editor Preview Parity (`src/lib/docx-builder.ts`):** Aligned A4 margins (`14mm × 15mm`), typography scale, calibrated `AT_LEAST` line heights, pure monochrome `#000000` ink, flush-right entry metadata via table-free OOXML right tab stops, clickable contact `ExternalHyperlink`s (`tel:`, `mailto:`, `https:`), compact `ml-4` bullet hanging indentation, keep-with-next pagination (`keepNext`/`keepLines`) preventing orphaned headings in Word, always-rendered non-collapsing header bottom rule, `IPK · period` Education ordering, multiline summary line breaks, and removal of the extra trailing period on Skills.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
