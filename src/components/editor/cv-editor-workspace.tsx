@@ -12,11 +12,11 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { DocsHeaderBar } from "./docs-header-bar";
 import { ErrorToast, type ErrorToastItem } from "./error-toast";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
+import { InterviewFab } from "./interview-fab";
 import { SamplePreviewModal } from "./sample-preview-modal";
 import type { AiRewriteTarget } from "./types";
 import { A4_PAGE_WIDTH_PX, getStackedA4Height } from "./use-a4-pagination";
 import { useCanvasZoom } from "./use-canvas-zoom";
-import { ZoomControls } from "./zoom-controls";
 
 export interface CvEditorWorkspaceProps {
   initialSampleId?: string;
@@ -299,6 +299,17 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         pageCount={pageCount}
         canUndo={canUndo}
         canRedo={canRedo}
+        zoom={{
+          mode: zoom.mode,
+          fitZoom: zoom.fitZoom,
+          zoomPercent: zoom.zoomPercent,
+          canZoomIn: zoom.canZoomIn,
+          canZoomOut: zoom.canZoomOut,
+          onZoomIn: zoom.zoomIn,
+          onZoomOut: zoom.zoomOut,
+          onSelectPreset: zoom.setManualZoom,
+          onSelectFit: zoom.setFitMode,
+        }}
         onPreviewSample={setPreviewSampleId}
         onRequestResetBlank={() => setPendingConfirm({ type: "reset" })}
         onUpdateDocument={(patch) => updateDocument(patch)}
@@ -353,17 +364,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         <CvPreview doc={cvDoc} printOnly />
       </main>
 
-      <ZoomControls
-        mode={zoom.mode}
-        fitZoom={zoom.fitZoom}
-        zoomPercent={zoom.zoomPercent}
-        canZoomIn={zoom.canZoomIn}
-        canZoomOut={zoom.canZoomOut}
-        onZoomIn={zoom.zoomIn}
-        onZoomOut={zoom.zoomOut}
-        onSelectPreset={zoom.setManualZoom}
-        onSelectFit={zoom.setFitMode}
-      />
+      <InterviewFab />
 
       <SamplePreviewModal
         sampleId={previewSampleId}

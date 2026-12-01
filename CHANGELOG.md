@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Distraction-Free AI CV Interview Mode (`/wawancara` & `POST /api/ai/interview`):** Dedicated full-viewport conversational interview page without editor navigation chrome (only an ultra-thin `← Kembali` + stage indicator strip, centered chat viewport, and focused reply composer with `Lewati` & `Selesai & Susun CV` actions). Powered by server-side Google Gemini (`gemini-2.5-flash` via `GEMINI_API_KEY`, per-IP rate limiting, strict anti-hallucination prompting, and honest inline retry errors with zero fake fallback), supporting both building a CV from scratch and enriching an existing CV with `sessionStorage` session continuity and a final review card applying a non-destructive merge reversible via Undo (`Ctrl+Z`).
+- **Bottom-Right `Wawancara AI` Editorial FAB:** Replaced the main editor's bottom-right floating zoom slot with a calm editorial `Wawancara AI` pill button linking directly to `/wawancara`.
+
+### Changed
+
+- **Relocated Main-Editor Zoom Controls:** Moved desktop A4 canvas zoom into the Tier 2 Google Docs toolbar (`DocsHeaderBar`) as a compact `100% ▾` dropdown (stepper, presets `50%–150%`, and `Pas Layar`) and moved mobile zoom controls into `MobileNavDrawer` (`44px` touch targets), while keeping `SamplePreviewModal`'s independent floating `ZoomControls` intact and raising mobile `ErrorToast` clearance to `bottom-20`.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added
