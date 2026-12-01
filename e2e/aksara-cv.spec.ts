@@ -509,6 +509,13 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
 
     const replyBox = page.getByLabel("Balas pertanyaan wawancara AI");
     await expect(replyBox).toBeFocused();
+    // Single-line composer must not spawn a vertical scrollbar (border-box scrollHeight parity)
+    const composerOverflow = await replyBox.evaluate((el) => ({
+      overflowY: window.getComputedStyle(el).overflowY,
+      hasVerticalOverflow: el.scrollHeight > el.clientHeight,
+    }));
+    expect(composerOverflow.overflowY).toBe("hidden");
+    expect(composerOverflow.hasVerticalOverflow).toBe(false);
     await replyBox.fill("Saya Citra Anggraini, melamar Frontend Engineer.");
     await page.getByRole("button", { name: "Kirim jawaban" }).click();
 

@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Hover-Expand `Wawancara AI` FAB (`InterviewFab`):** Compacted the bottom-right `Wawancara AI` button into a `44×44px` icon circle at rest that smoothly expands leftward via CSS Grid (`0fr` → `1fr`) + opacity fade to reveal the `"Wawancara AI"` label on hover or keyboard `focus-visible` (respecting `prefers-reduced-motion`).
 
+### Fixed
+
+- **Spurious Scrollbar on Single-Line `/wawancara` Chat Composer (`AiInterviewStudio`):** Included `border-box` vertical border thickness (`offsetHeight - clientHeight`) in auto-resize calculation, tuned single-line padding (`py-[9px]` = exact `44px`), and kept `overflow-y: hidden` until content actually exceeds the `160px` max height.
+
 ## [1.4.0] - 2026-12-01
 
 ### Added

@@ -305,12 +305,16 @@ export function AiInterviewStudio() {
     return () => window.clearTimeout(timer);
   }, [revealState, session.messages]);
 
-  // Auto-resize composer textarea
+  // Auto-resize composer textarea without spawning a 1-line border-box scrollbar
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    const maxHeight = 160;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    const borderY = el.offsetHeight - el.clientHeight;
+    const naturalHeight = el.scrollHeight + borderY;
+    el.style.height = `${Math.min(naturalHeight, maxHeight)}px`;
+    el.style.overflowY = naturalHeight > maxHeight ? "auto" : "hidden";
   }, [inputText]);
 
   // Automatically return cursor focus to the chat composer whenever AI finishes responding
@@ -980,7 +984,7 @@ export function AiInterviewStudio() {
                     ? "Klik Selesai & Susun CV..."
                     : "Balas santai di sini..."
               }
-              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-md border border-outline bg-neutral px-3.5 py-2.5 text-[14px] leading-6 text-primary placeholder:text-[#6b7280] focus:border-tertiary focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+              className="max-h-40 min-h-[44px] flex-1 resize-none overflow-hidden rounded-md border border-outline bg-neutral px-3.5 py-[9px] text-[14px] leading-6 text-primary placeholder:text-[#6b7280] focus:border-tertiary focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
             <button
               type="submit"
