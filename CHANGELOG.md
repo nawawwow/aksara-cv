@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-01
+
 ### Added
 
-- **Distraction-Free AI CV Interview Mode (`/wawancara` & `POST /api/ai/interview`):** Dedicated full-viewport conversational interview page without editor navigation chrome (only an ultra-thin `← Kembali` + stage indicator strip, centered grouped multi-bubble chat viewport with staggered typing indicators and automatic composer focus restoration, and focused reply composer with contextual `Lewati` / `Lanjut topik lain` & `Selesai & Susun CV` actions). Powered by server-side Google Gemini (`gemini-4-hydrogen` default with generation-aware `thinkingConfig` via `GEMINI_API_KEY`, OARS career-consultant persona with single-barreled micro-questions, adaptive probing & Metrics Matrix capped at 2 probes per topic, 60-message session capacity, per-IP rate limiting, strict anti-hallucination prompting, required full-patch structured extraction, and honest inline retry errors with zero fake fallback), supporting both building a CV from scratch and enriching an existing CV with `sessionStorage` continuity and a final review card applying a non-destructive merge reversible via Undo (`Ctrl+Z`).
+- **Distraction-Free AI CV Interview Mode (`/wawancara` & `POST /api/ai/interview`):** Dedicated full-viewport conversational interview page without editor navigation chrome (only an ultra-thin `← Kembali` + stage indicator strip with `44px` mobile reset button, centered grouped multi-bubble chat viewport with staggered typing indicators and automatic composer focus restoration, and focused reply composer with contextual `Lewati` / `Lanjut topik lain` & `Selesai & Susun CV` actions). Powered by server-side Google Gemini (`gemini-4-hydrogen` default with generation-aware `thinkingConfig` via `GEMINI_API_KEY`, OARS career-consultant persona with single-barreled micro-questions, adaptive probing & Metrics Matrix capped at 2 probes per topic, 60-message session capacity, per-IP rate limiting, strict anti-hallucination prompting, required full-patch structured extraction, and honest inline retry errors with zero fake fallback), supporting both building a CV from scratch and enriching an existing CV with `sessionStorage` continuity and a final review card applying a non-destructive merge reversible via Undo (`Ctrl+Z`).
 - **Bottom-Right `Wawancara AI` Editorial FAB:** Replaced the main editor's bottom-right floating zoom slot with a calm editorial `Wawancara AI` pill button linking directly to `/wawancara`.
 
 ### Changed
@@ -86,7 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/nawawwow/aksara-cv/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nawawwow/aksara-cv/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nawawwow/aksara-cv/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nawawwow/aksara-cv/compare/v1.1.0...v1.2.0
