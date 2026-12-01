@@ -79,6 +79,30 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await page.getByRole("button", { name: /Tutup panel skor ATS/i }).click();
     await expect(atsDialog).toBeHidden();
 
+    // Verify direct PDF export opens filename dialog, calls POST /api/export/pdf, and returns HTTP 200 application/pdf
+    const desktopPdfBtn = page.getByRole("button", { name: /Unduh PDF/i });
+    if (await desktopPdfBtn.isVisible()) {
+      await desktopPdfBtn.click();
+    } else {
+      await page.getByRole("button", { name: /^Unduh$/i }).click();
+      await page.getByRole("menuitem", { name: /Unduh PDF/i }).click();
+    }
+
+    const pdfFilenameDialog = page.getByRole("dialog", { name: /Unduh Dokumen PDF/i });
+    await expect(pdfFilenameDialog).toBeVisible();
+    const pdfFilenameInput = pdfFilenameDialog.getByRole("textbox", { name: "Nama File" });
+    await expect(pdfFilenameInput).toHaveValue("Anisa-Kartika-CV");
+    await pdfFilenameInput.fill("CV Anisa Direct 2026");
+
+    const pdfResponsePromise = page.waitForResponse(
+      (res) => res.url().includes("/api/export/pdf") && res.request().method() === "POST"
+    );
+    await pdfFilenameDialog.getByRole("button", { name: /Unduh PDF/i }).click();
+    const pdfResponse = await pdfResponsePromise;
+    expect(pdfResponse.status()).toBe(200);
+    expect(pdfResponse.headers()["content-type"]).toContain("application/pdf");
+    await expect(pdfFilenameDialog).toBeHidden();
+
     // Verify DOCX export opens filename dialog, accepts custom filename, and returns HTTP 200 OOXML
     const desktopDocxBtn = page.getByRole("button", { name: /Unduh DOCX/i });
     if (await desktopDocxBtn.isVisible()) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Download, FileDown, Printer, X } from "lucide-react";
+import { Download, FileDown, X } from "lucide-react";
 import { Button } from "@/components/ui";
 import type { ExportFileFormat } from "@/lib/export-pdf";
 import { useDialogA11y } from "./use-dialog-a11y";
@@ -24,10 +24,9 @@ interface FormatDialogCopy {
 
 const FORMAT_COPY: Record<ExportFileFormat, FormatDialogCopy> = {
   pdf: {
-    title: "Simpan sebagai PDF",
-    description:
-      "Masukkan nama file untuk dokumen PDF Anda. Dialog cetak browser akan terbuka dengan nama file ini.",
-    confirmLabel: "Lanjut Cetak PDF",
+    title: "Unduh Dokumen PDF",
+    description: "Masukkan nama file PDF (.pdf) yang akan diunduh langsung ke perangkat Anda.",
+    confirmLabel: "Unduh PDF",
     submittingLabel: "Menyiapkan...",
     extension: ".pdf",
   },
@@ -88,7 +87,7 @@ function ExportFilenameDialogInner({
     onConfirm(filename.trim() || defaultFilename);
   };
 
-  const FormatIcon = format === "pdf" ? Printer : format === "docx" ? Download : FileDown;
+  const FormatIcon = format === "json" ? FileDown : Download;
 
   return (
     <div

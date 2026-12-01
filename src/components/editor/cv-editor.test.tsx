@@ -206,12 +206,8 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
   });
 
-  it("prompts for custom filename on PDF, DOCX, and JSON exports while guarding empty-name DOCX export", async () => {
-    const originalTitle = document.title;
-    let titleDuringPrint = "";
-    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {
-      titleDuringPrint = document.title;
-    });
+  it("prompts for custom filename on direct PDF, DOCX, and JSON exports while guarding empty-name exports", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {});
 
     const createObjectUrlMock = vi.fn(() => "blob:http://localhost/export-1");
     const revokeObjectUrlMock = vi.fn();
@@ -228,31 +224,45 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(new Uint8Array([80, 75, 3, 4]), {
-          status: 200,
-          headers: { "Content-Disposition": 'attachment; filename="Raka-Pratama-CV.docx"' },
-        })
-      )
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/export/pdf") {
+          return Promise.resolve(
+            new Response(new Uint8Array([37, 80, 68, 70, 45]), {
+              status: 200,
+              headers: {
+                "Content-Type": "application/pdf",
+                "Content-Disposition": 'attachment; filename="Raka-Pratama-Harvard-CV.pdf"',
+              },
+            })
+          );
+        }
+        return Promise.resolve(
+          new Response(new Uint8Array([80, 75, 3, 4]), {
+            status: 200,
+            headers: { "Content-Disposition": 'attachment; filename="Raka-Pratama-CV.docx"' },
+          })
+        );
+      })
     );
 
     render(<CvEditorWorkspace />);
 
-    // 1. PDF filename dialog -> custom title applied during window.print()
+    // 1. Direct PDF export via /api/export/pdf (must NOT call window.print!)
     fireEvent.click(screen.getByRole("button", { name: /Unduh PDF/i }));
-    const pdfDialog = screen.getByRole("dialog", { name: /Simpan sebagai PDF/i });
+    const pdfDialog = screen.getByRole("dialog", { name: /Unduh Dokumen PDF/i });
     const filenameInput = within(pdfDialog).getByLabelText("Nama File");
-    expect(filenameInput).toHaveValue("Raka Pratama - CV");
+    expect(filenameInput).toHaveValue("Raka-Pratama-CV");
 
     // Ctrl+Z inside ExportFilenameDialog must NOT undo the underlying CV
     fireEvent.change(filenameInput, { target: { value: "CV Raka Frontend 2026" } });
     fireEvent.keyDown(filenameInput, { key: "z", ctrlKey: true });
     expect(screen.getByLabelText("Nama Lengkap")).toHaveValue("Raka Pratama");
 
-    fireEvent.click(within(pdfDialog).getByRole("button", { name: /Lanjut Cetak PDF/i }));
-    expect(printSpy).toHaveBeenCalledTimes(1);
-    expect(titleDuringPrint).toBe("CV Raka Frontend 2026");
-    expect(document.title).toBe(originalTitle);
+    fireEvent.click(within(pdfDialog).getByRole("button", { name: /Unduh PDF/i }));
+    await waitFor(() => {
+      expect(downloadedNames).toContain("CV-Raka-Frontend-2026.pdf");
+    });
+    expect(printSpy).not.toHaveBeenCalled();
 
     // 2. JSON export via File menu -> custom filename downloaded
     fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
@@ -276,17 +286,21 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
       expect(downloadedNames).toContain("Lamaran-Raka-Fullstack.docx");
     });
 
-    // 4. Empty fullName blocks DOCX before opening filename dialog, shows toast & focuses Nama Lengkap
+    // 4. Empty fullName blocks PDF and DOCX before opening filename dialog, shows toast & focuses Nama Lengkap
     const nameInput = screen.getByLabelText("Nama Lengkap");
     fireEvent.change(nameInput, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: /Unduh DOCX/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Unduh PDF/i }));
 
-    expect(screen.queryByRole("dialog", { name: /Unduh Dokumen DOCX/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Unduh Dokumen PDF/i })).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/Isi nama lengkap Anda/i);
     expect(document.activeElement).toBe(nameInput);
 
     fireEvent.click(screen.getByRole("button", { name: /Tutup notifikasi error/i }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Unduh DOCX/i }));
+    expect(screen.queryByRole("dialog", { name: /Unduh Dokumen DOCX/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Isi nama lengkap Anda/i);
   });
 
   it("controls actual-fit A4 zoom via floating ZoomControls pill and presets", () => {

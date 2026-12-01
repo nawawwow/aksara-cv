@@ -13,7 +13,6 @@ import {
   Gauge,
   LayoutList,
   Menu,
-  Printer,
   Redo2,
   RotateCcw,
   Sparkles,
@@ -35,8 +34,8 @@ import {
 import {
   downloadDocxFile,
   downloadJsonFile,
+  downloadPdfFile,
   getDefaultExportFilename,
-  triggerA4PdfPrint,
   type ExportFileFormat,
 } from "@/lib/export-pdf";
 import { ExportFilenameDialog } from "./export-filename-dialog";
@@ -93,7 +92,11 @@ export function DocsHeaderBar({
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [exportDialogFormat, setExportDialogFormat] = useState<ExportFileFormat | null>(null);
-  const [exportingDocx, setExportingDocx] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<"pdf" | "docx" | null>(null);
+
+  const exportingPdf = exportingFormat === "pdf";
+  const exportingDocx = exportingFormat === "docx";
+  const isExportSubmitting = exportingFormat !== null;
 
   const labels = getSectionLabels(cvDoc.cvLocale);
 
@@ -122,9 +125,11 @@ export function DocsHeaderBar({
   const openExportDialog = (format: ExportFileFormat) => {
     setOpenMenu(null);
 
-    if (format === "docx" && cvDoc.fullName.trim().length < 2) {
+    if ((format === "docx" || format === "pdf") && cvDoc.fullName.trim().length < 2) {
       onFocusFullName?.();
-      onError("Isi nama lengkap Anda pada lembar CV terlebih dahulu sebelum mengunduh DOCX.");
+      onError(
+        `Isi nama lengkap Anda pada lembar CV terlebih dahulu sebelum mengunduh ${format.toUpperCase()}.`
+      );
       return;
     }
 
@@ -135,21 +140,18 @@ export function DocsHeaderBar({
     if (!exportDialogFormat) return;
     const activeFormat = exportDialogFormat;
 
-    if (activeFormat === "pdf") {
-      setExportDialogFormat(null);
-      triggerA4PdfPrint(cvDoc, customFilename);
-      return;
-    }
-
     if (activeFormat === "json") {
       downloadJsonFile(onExportJson(), customFilename, cvDoc.fullName);
       setExportDialogFormat(null);
       return;
     }
 
-    setExportingDocx(true);
-    const result = await downloadDocxFile(cvDoc, customFilename);
-    setExportingDocx(false);
+    setExportingFormat(activeFormat);
+    const result =
+      activeFormat === "pdf"
+        ? await downloadPdfFile(cvDoc, customFilename)
+        : await downloadDocxFile(cvDoc, customFilename);
+    setExportingFormat(null);
     setExportDialogFormat(null);
 
     if (!result.ok) {
@@ -267,16 +269,17 @@ export function DocsHeaderBar({
                   <button
                     type="button"
                     role="menuitem"
+                    disabled={isExportSubmitting}
                     onClick={() => openExportDialog("pdf")}
-                    className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral"
+                    className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
                   >
-                    <Printer className="h-4 w-4 text-tertiary" aria-hidden="true" />
-                    <span>Unduh PDF</span>
+                    <FileDown className="h-4 w-4 text-tertiary" aria-hidden="true" />
+                    <span>{exportingPdf ? "Menyiapkan..." : "Unduh PDF"}</span>
                   </button>
                   <button
                     type="button"
                     role="menuitem"
-                    disabled={exportingDocx}
+                    disabled={isExportSubmitting}
                     onClick={() => openExportDialog("docx")}
                     className="flex min-h-[38px] w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-[13px] font-medium text-primary hover:bg-neutral disabled:opacity-50"
                   >
@@ -293,7 +296,7 @@ export function DocsHeaderBar({
             <Button
               variant="secondary"
               onClick={() => openExportDialog("docx")}
-              disabled={exportingDocx}
+              disabled={isExportSubmitting}
               className="min-h-[40px] px-3 text-[13px]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
@@ -302,10 +305,11 @@ export function DocsHeaderBar({
             <Button
               variant="primary"
               onClick={() => openExportDialog("pdf")}
+              disabled={isExportSubmitting}
               className="min-h-[40px] px-3.5 text-[13px]"
             >
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>Unduh PDF</span>
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              <span>{exportingPdf ? "Menyiapkan..." : "Unduh PDF"}</span>
             </Button>
           </div>
         </div>
@@ -632,10 +636,10 @@ export function DocsHeaderBar({
       <ExportFilenameDialog
         format={exportDialogFormat}
         defaultFilename={defaultExportFilename}
-        submitting={exportingDocx}
+        submitting={isExportSubmitting}
         onConfirm={(filename) => void handleConfirmExport(filename)}
         onCancel={() => {
-          if (!exportingDocx) setExportDialogFormat(null);
+          if (!isExportSubmitting) setExportDialogFormat(null);
         }}
       />
     </>

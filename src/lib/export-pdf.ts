@@ -26,7 +26,7 @@ function cleanBaseFilename(raw: string): string {
 }
 
 /**
- * Formats a clean browser document title used as the default filename in "Save as PDF".
+ * Formats a clean browser document title used if the user prints manually via Ctrl+P.
  */
 export function formatPdfDocumentTitle(fullName: string): string {
   const cleaned = cleanBaseFilename(fullName);
@@ -38,17 +38,13 @@ export function formatPdfDocumentTitle(fullName: string): string {
  */
 export function getDefaultExportFilename(fullName: string, format: ExportFileFormat): string {
   const cleaned = cleanBaseFilename(fullName);
-  if (format === "pdf") {
-    return cleaned ? `${cleaned} - CV` : "AksaraCV - CV";
-  }
-
   const slug = cleaned
     .replace(/[^a-zA-Z0-9\s-_]/g, "")
     .trim()
     .replace(/\s+/g, "-")
     .slice(0, 60);
 
-  if (format === "docx") {
+  if (format === "pdf" || format === "docx") {
     return slug ? `${slug}-CV` : "AksaraCV-Harvard";
   }
 
@@ -56,8 +52,8 @@ export function getDefaultExportFilename(fullName: string, format: ExportFileFor
 }
 
 /**
- * Sanitizes user-provided export filename input into a safe document title (PDF)
- * or downloadable filename with the correct extension (DOCX/JSON).
+ * Sanitizes user-provided export filename input into a safe downloadable filename
+ * with the matching file extension (.pdf, .docx, or .json).
  */
 export function sanitizeExportFilename(
   rawInput: string,
@@ -66,10 +62,6 @@ export function sanitizeExportFilename(
 ): string {
   const stripped = stripTrailingFormatExtension(rawInput, format);
   const cleaned = cleanBaseFilename(stripped);
-
-  if (format === "pdf") {
-    return cleaned || formatPdfDocumentTitle(fallbackFullName);
-  }
 
   const safeSlug = cleaned
     .replace(/[^a-zA-Z0-9\s-_]/g, "")
@@ -82,7 +74,7 @@ export function sanitizeExportFilename(
 }
 
 /**
- * Triggers browser-native vector A4 print/PDF export while preserving the original page title.
+ * Triggers browser-native vector A4 print while preserving the original page title.
  */
 export function triggerA4PdfPrint(
   doc: Pick<CvDocument, "fullName">,
@@ -91,10 +83,11 @@ export function triggerA4PdfPrint(
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
   const previousTitle = document.title;
-  document.title =
+  const cleanedCustom =
     customFilename !== undefined
-      ? sanitizeExportFilename(customFilename, "pdf", doc.fullName)
-      : formatPdfDocumentTitle(doc.fullName);
+      ? cleanBaseFilename(stripTrailingFormatExtension(customFilename, "pdf"))
+      : "";
+  document.title = cleanedCustom || formatPdfDocumentTitle(doc.fullName);
 
   try {
     window.print();
@@ -103,14 +96,29 @@ export function triggerA4PdfPrint(
   }
 }
 
-function extractFilenameFromHeader(header: string | null, fallbackName: string): string {
+function extractFilenameFromHeader(
+  header: string | null,
+  format: "pdf" | "docx",
+  fallbackName: string
+): string {
   if (header) {
     const match = /filename="([^"]+)"/i.exec(header);
     if (match?.[1]) {
       return match[1];
     }
   }
-  return sanitizeExportFilename("", "docx", fallbackName);
+  return sanitizeExportFilename("", format, fallbackName);
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 /**
@@ -123,17 +131,55 @@ export function downloadJsonFile(
 ): string {
   const filename = sanitizeExportFilename(customFilename, "json", fallbackFullName);
   const blob = new Blob([jsonContent], { type: "application/json" });
-  const objectUrl = URL.createObjectURL(blob);
-
-  const anchor = document.createElement("a");
-  anchor.href = objectUrl;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-
+  triggerBlobDownload(blob, filename);
   return filename;
+}
+
+/**
+ * Requests a direct ATS-safe vector .pdf export from /api/export/pdf and triggers an immediate file download.
+ */
+export async function downloadPdfFile(
+  doc: CvDocument,
+  customFilename?: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const response = await fetch("/api/export/pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(doc),
+    });
+
+    if (!response.ok) {
+      let message = "Gagal membuat file PDF. Periksa kembali isian CV Anda.";
+      try {
+        const errJson = (await response.json()) as { error?: string };
+        if (errJson.error) {
+          message = errJson.error;
+        }
+      } catch {
+        // Keep default Indonesian fallback message
+      }
+      return { ok: false, error: message };
+    }
+
+    const blob = await response.blob();
+    const filename =
+      customFilename !== undefined && customFilename.trim().length > 0
+        ? sanitizeExportFilename(customFilename, "pdf", doc.fullName)
+        : extractFilenameFromHeader(
+            response.headers.get("Content-Disposition"),
+            "pdf",
+            doc.fullName
+          );
+    triggerBlobDownload(blob, filename);
+
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      error: "Terjadi kendala jaringan saat mengunduh PDF. Coba lagi beberapa saat.",
+    };
+  }
 }
 
 /**
@@ -167,16 +213,12 @@ export async function downloadDocxFile(
     const filename =
       customFilename !== undefined && customFilename.trim().length > 0
         ? sanitizeExportFilename(customFilename, "docx", doc.fullName)
-        : extractFilenameFromHeader(response.headers.get("Content-Disposition"), doc.fullName);
-    const objectUrl = URL.createObjectURL(blob);
-
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        : extractFilenameFromHeader(
+            response.headers.get("Content-Disposition"),
+            "docx",
+            doc.fullName
+          );
+    triggerBlobDownload(blob, filename);
 
     return { ok: true };
   } catch {
