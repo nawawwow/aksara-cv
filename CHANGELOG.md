@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-02
+
 ### Added
 
 - **Segel Aksara Brand Identity System, Responsive `AksaraLogo`, PWA Icons & OpenGraph Social Card (`BRAND.md`, `AksaraLogo`, `AksaraMark`, `public/brand/`, `src/styles/brand/`):** Introduced AksaraCV's complete **Segel Aksara** (_Script Seal_) Nib-A monogram fused with the Harvard horizontal baseline rule across `<AksaraLogo size="responsive" />` (in `DocsHeaderBar`, zero overflow at `360px` mobile) and `<AksaraLogo size="sm" />` (in `MobileNavDrawer`), explicit `Plus Jakarta Sans` weight `800` & `JetBrains Mono` weight `600` loading, calibrated WCAG 2.2 AA `--color-emerald-on-dark` (`#24B47E`, `6.68:1` on `#111827`), standalone PWA manifest (`/site.webmanifest`, `192×192` & `512×512` icons, `180×180` Apple Touch Icon, vector `/icon.svg`), refreshed `1200×630` OpenGraph/Twitter social card showcasing **Wawancara AI** and **Impor PDF & DOCX**, W3C DTCG `tokens.json` + valid framework-free `brand-tokens.css`, and the 5-part [BRAND.md](./BRAND.md) Brand Book.
@@ -130,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/nawawwow/aksara-cv/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/nawawwow/aksara-cv/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/nawawwow/aksara-cv/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/nawawwow/aksara-cv/compare/v1.6.0...v1.6.1
