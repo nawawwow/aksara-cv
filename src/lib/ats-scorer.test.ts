@@ -97,9 +97,49 @@ describe("evaluateAtsScore", () => {
     );
   });
 
-  it("exports Indonesian action verbs list starting with strong imperative/me- verbs", () => {
-    expect(INDONESIAN_ACTION_VERBS.length).toBeGreaterThanOrEqual(15);
+  it("exports Indonesian action verbs list starting with strong imperative/me- verbs and rejects weak verbs", () => {
+    expect(INDONESIAN_ACTION_VERBS.length).toBeGreaterThanOrEqual(25);
     expect(INDONESIAN_ACTION_VERBS).toContain("mengembangkan");
     expect(INDONESIAN_ACTION_VERBS).toContain("meningkatkan");
+    expect(INDONESIAN_ACTION_VERBS).toContain("mengintegrasikan");
+    expect(INDONESIAN_ACTION_VERBS).toContain("menerapkan");
+    expect(INDONESIAN_ACTION_VERBS).not.toContain("melakukan");
+    expect(INDONESIAN_ACTION_VERBS).not.toContain("menyediakan");
+
+    const strongCv = {
+      ...structuredClone(SAMPLE_CV_DRAFTS[0]!),
+      experiences: [
+        {
+          id: "exp-1",
+          company: "PT Inovasi",
+          role: "Software Engineer",
+          location: "Jakarta",
+          period: "2024 - Sekarang",
+          highlights: [
+            "Mengintegrasikan Google Gemini API untuk 500+ pengguna aktif harian.",
+            "Menerapkan pengujian otomatis Playwright dan Vitest dengan 113 skenario lulus.",
+          ],
+        },
+      ],
+      projects: [],
+      organizations: [],
+    };
+    const strongResult = evaluateAtsScore(strongCv);
+    expect(strongResult.breakdown.actionVerbs).toBe(15);
+
+    const weakCv = {
+      ...strongCv,
+      experiences: [
+        {
+          ...strongCv.experiences[0]!,
+          highlights: [
+            "Melakukan riset fitur harian untuk tim.",
+            "Menyediakan laporan rutin setiap minggu.",
+          ],
+        },
+      ],
+    };
+    const weakResult = evaluateAtsScore(weakCv);
+    expect(weakResult.breakdown.actionVerbs).toBe(0);
   });
 });

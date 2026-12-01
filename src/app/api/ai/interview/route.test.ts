@@ -66,6 +66,7 @@ describe("POST /api/ai/interview", () => {
                       ],
                       intent: "rapport",
                       stage: "profile",
+                      topicKey: "profile:intro",
                       readyToFinalize: false,
                     }),
                   },
@@ -85,7 +86,9 @@ describe("POST /api/ai/interview", () => {
       body: JSON.stringify({
         action: "start",
         currentDocument: createEmptyCvDraft(),
+        jobDescription: "Dicari Full-Stack Engineer menguasai Next.js dan Docker",
         messages: [],
+        currentTopicKey: "profile:intro",
         currentTopicProbeCount: 1,
       }),
     });
@@ -99,12 +102,14 @@ describe("POST /api/ai/interview", () => {
       stage: string;
       stageIndex: number;
       stageLabel: string;
+      topicKey?: string;
       readyToFinalize: boolean;
     };
 
     expect(body.stage).toBe("profile");
     expect(body.stageIndex).toBe(1);
     expect(body.stageLabel).toBe("Profil & Target Peran");
+    expect(body.topicKey).toBe("profile:intro");
     expect(body.intent).toBe("rapport");
     expect(body.readyToFinalize).toBe(false);
     expect(body.bubbles).toHaveLength(3);
@@ -120,15 +125,19 @@ describe("POST /api/ai/interview", () => {
         responseSchema?: { required?: string[] };
       };
     };
-    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain(
-      "<current_topic_probe_count>1</current_topic_probe_count>"
-    );
+    const promptText = sentPayload.contents?.[0]?.parts?.[0]?.text ?? "";
+    expect(promptText).toContain("<current_topic_key>profile:intro</current_topic_key>");
+    expect(promptText).toContain("<current_topic_probe_count>1</current_topic_probe_count>");
+    expect(promptText).toContain("Dicari Full-Stack Engineer menguasai Next.js dan Docker");
+    expect(promptText).toContain("RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV");
+    expect(promptText).toContain("mengintegrasikan");
     expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
     expect(sentPayload.generationConfig?.temperature).toBeUndefined();
     expect(sentPayload.generationConfig?.responseSchema?.required).toEqual([
       "bubbles",
       "intent",
       "stage",
+      "topicKey",
       "readyToFinalize",
     ]);
   });
@@ -225,6 +234,8 @@ describe("POST /api/ai/interview", () => {
                         "   ",
                         "Pengalaman: 1 posisi di PT Ruang Karya",
                       ],
+                      targetJobDescription:
+                        "Dicari Product Designer menguasai Figma dan Design Systems",
                       patch: {
                         fullName: "Nadia Putri",
                         headline: "Product Designer · Design Systems",
@@ -294,6 +305,7 @@ describe("POST /api/ai/interview", () => {
     const body = (await response.json()) as {
       summaryMessage: string;
       highlights: string[];
+      targetJobDescription?: string;
       patch: {
         fullName?: string;
         experiences?: Array<{ company: string; highlights: string[] }>;
@@ -302,6 +314,9 @@ describe("POST /api/ai/interview", () => {
       };
     };
     expect(body.patch.fullName).toBe("Nadia Putri");
+    expect(body.targetJobDescription).toBe(
+      "Dicari Product Designer menguasai Figma dan Design Systems"
+    );
     expect(body.patch.experiences).toHaveLength(1);
     expect(body.patch.experiences?.[0]?.highlights).toEqual([
       "Merancang sistem komponen Figma untuk 3 aplikasi web.",
@@ -311,6 +326,7 @@ describe("POST /api/ai/interview", () => {
     expect(body.highlights).toHaveLength(2);
 
     const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
       generationConfig?: {
         thinkingConfig?: { thinkingLevel?: string };
         responseSchema?: {
@@ -320,7 +336,10 @@ describe("POST /api/ai/interview", () => {
         };
       };
     };
-    expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain(
+      "RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV"
+    );
+    expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "MEDIUM" });
     expect(sentPayload.generationConfig?.responseSchema?.properties?.patch?.required).toEqual([
       "fullName",
       "headline",
@@ -353,7 +372,7 @@ describe("POST /api/ai/interview", () => {
     const hugeReq = new Request("http://localhost:3000/api/ai/interview", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.4" },
-      body: "a".repeat(135_000),
+      body: "a".repeat(270_000),
     });
     const hugeRes = await POST(hugeReq);
     expect(hugeRes.status).toBe(413);
@@ -378,10 +397,10 @@ describe("POST /api/ai/interview", () => {
     const failRes = await POST(failReq);
     expect(failRes.status).toBe(502);
 
-    // Exhaust remaining 59 requests on the same IP, then verify 61st is HTTP 429
+    // Exhaust remaining 119 requests on the same IP, then verify 121st is HTTP 429
     let lastStatus = 0;
     let retryAfter: string | null = null;
-    for (let i = 0; i < 60; i += 1) {
+    for (let i = 0; i < 120; i += 1) {
       const req = new Request("http://localhost:3000/api/ai/interview", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.5" },

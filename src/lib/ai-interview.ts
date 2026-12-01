@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENGLISH_ACTION_VERBS, evaluateAtsScore, INDONESIAN_ACTION_VERBS } from "./ats-scorer";
 import {
   cvDocumentSchema,
   cvLocaleSchema,
@@ -11,13 +12,14 @@ import {
   type CvDocument,
   type CvEducation,
   type CvExperience,
+  type CvLocale,
   type CvOrganization,
   type CvProject,
 } from "./cv-schema";
 
-export const MAX_INTERVIEW_MESSAGES = 60;
+export const MAX_INTERVIEW_MESSAGES = 120;
 export const MAX_BUBBLES_PER_TURN = 3;
-export const MAX_PROBES_PER_TOPIC = 2;
+export const MAX_PROBES_PER_TOPIC = 5;
 
 export const INTERVIEW_TURN_INTENTS = [
   "rapport",
@@ -94,6 +96,7 @@ export const interviewRequestSchema = z.object({
   action: z.enum(["start", "chat", "finalize"]),
   cvLocale: cvLocaleSchema.optional(),
   currentDocument: cvDocumentSchema,
+  jobDescription: z.string().trim().max(6000).optional().default(""),
   messages: z
     .array(interviewMessageSchema)
     .max(
@@ -102,6 +105,7 @@ export const interviewRequestSchema = z.object({
     )
     .default([]),
   skipCurrentTopic: z.boolean().optional().default(false),
+  currentTopicKey: z.string().trim().max(80).optional().default(""),
   currentTopicProbeCount: z.number().int().min(0).max(10).optional().default(0),
 });
 
@@ -114,6 +118,7 @@ export const interviewTurnResponseSchema = z.object({
   stage: interviewStageKeySchema,
   stageIndex: z.number().int().min(1).max(INTERVIEW_STAGES.length),
   stageLabel: z.string().trim().min(1).max(80),
+  topicKey: z.string().trim().min(1).max(80).optional(),
   readyToFinalize: z.boolean(),
 });
 
@@ -181,6 +186,7 @@ export type InterviewDraftPatch = z.infer<typeof interviewDraftPatchSchema>;
 export const interviewFinalizeResponseSchema = z.object({
   summaryMessage: z.string().trim().min(2).max(1200),
   highlights: z.array(z.string().trim().min(1).max(200)).max(12),
+  targetJobDescription: z.string().trim().max(6000).optional(),
   patch: interviewDraftPatchSchema,
 });
 
@@ -236,10 +242,36 @@ function mergeUniqueStrings(existing: string[], incoming: string[], maxItems: nu
 }
 
 /**
- * Produces a concise sanitized summary of what is already populated vs. missing on the user's CV
- * so Gemini asks adaptive follow-up questions without repeating answered profile fields.
+ * Builds the authoritative AksaraCV deterministic ATS scoring rubric block directly from
+ * ats-scorer.ts constants so interview coaching and CV finalization target 90-100/100 scores.
  */
-export function buildCvContextSummary(rawDoc: CvDocument): string {
+export function buildAtsRubricPromptBlock(cvLocale: CvLocale): string {
+  const verbs = cvLocale === "en" ? ENGLISH_ACTION_VERBS : INDONESIAN_ACTION_VERBS;
+  const weakVerbWarning =
+    cvLocale === "en"
+      ? "DILARANG mengawali bullet dengan kata kerja pasif/lemah seperti 'Responsible for', 'Helped', 'Worked on', 'Did', atau 'Provided'."
+      : "DILARANG mengawali bullet dengan kata kerja pasif/lemah seperti 'Melakukan', 'Menyediakan', 'Membantu', 'Bertanggung jawab', atau 'Menjadi'.";
+
+  return [
+    "RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV (Total 100 Poin — Target >= 90/100):",
+    "- Kelengkapan (30 poin + mempengaruhi 20 poin baseline Kata Kunci tanpa JD):",
+    "  * Email aktif DAN Nomor Telepon aktif (+8 poin langsung +5 poin efek ke baseline Kata Kunci = 13 poin!).",
+    "  * Ringkasan Profil padat >= 40 karakter / 2–3 kalimat (+5 poin).",
+    "  * Minimal 1 Pengalaman Kerja / Proyek / Organisasi (+8 poin).",
+    "  * Riwayat Pendidikan (+5 poin).",
+    "  * Minimal 3 Keahlian relevan (+4 poin).",
+    "- Metrik Dampak Terukur (20 poin): Dihitung dari rasio bullet pada Pengalaman Kerja, Proyek, dan Organisasi yang memuat angka/skala/dampak nyata (%, jumlah pengguna/perangkat/anggota/acara/tes, efisiensi waktu, ms, Rp, kali/x). Target >= 85% bullet memuat angka/skala NYATA hasil penggalian (tetap dilarang mengarang angka!).",
+    `- Kata Kerja Aktif (15 poin): Dihitung dari rasio bullet pada Pengalaman Kerja, Proyek, dan Organisasi yang memuat kata kerja aktif terverifikasi (${cvLocale === "en" ? "English" : "Bahasa Indonesia"}): ${verbs.join(", ")}. ${weakVerbWarning}`,
+    "- Kata Kunci Lowongan (25 poin): Tanpa Deskripsi Lowongan (JD), maksimal 20/25 (berbasis kelengkapan). Dengan JD target, seluruh kata kunci teknis/domain yang benar-benar dikuasai pengguna wajib muncul secara alami di headline, ringkasan, bullet, dan keahlian untuk menembus 25/25.",
+    "- Format ATS (10 poin): Panjang total CV ideal <= 6500 karakter (1–2 halaman A4), setiap entri organisasi yang dibahas harus memiliki bullet pencapaian konkret.",
+  ].join("\n");
+}
+
+/**
+ * Produces a concise sanitized summary of what is already populated vs. missing on the user's CV
+ * (including live ATS diagnostics when populated) so Gemini asks adaptive deep-probing questions.
+ */
+export function buildCvContextSummary(rawDoc: CvDocument, jobDescription = ""): string {
   const clean = sanitizeCvForExport(rawDoc);
   const lines: string[] = [];
 
@@ -262,7 +294,7 @@ export function buildCvContextSummary(rawDoc: CvDocument): string {
       `Pengalaman Kerja (${clean.experiences.length}): ${clean.experiences
         .map(
           (exp) =>
-            `${exp.role || "?"} di ${exp.company || "?"} (${exp.period || "?"}, ${exp.highlights.length} poin)`
+            `${exp.role || "?"} di ${exp.company || "?"} (${exp.location || "lokasi?"}, ${exp.period || "periode?"}, ${exp.highlights.length} poin)`
         )
         .join("; ")}`
     );
@@ -273,7 +305,10 @@ export function buildCvContextSummary(rawDoc: CvDocument): string {
   if (clean.projects.length > 0) {
     lines.push(
       `Proyek (${clean.projects.length}): ${clean.projects
-        .map((p) => `${p.name || "?"} (${p.role || "?"})`)
+        .map(
+          (p) =>
+            `${p.name || "?"} (${p.role || "?"}, ${p.period || "periode?"}, ${p.highlights.length} poin)`
+        )
         .join("; ")}`
     );
   } else {
@@ -285,7 +320,7 @@ export function buildCvContextSummary(rawDoc: CvDocument): string {
       `Pendidikan (${clean.educations.length}): ${clean.educations
         .map(
           (e) =>
-            `${[e.degree, e.fieldOfStudy].filter(Boolean).join(" ") || "?"} - ${e.institution || "?"} (${e.period || "?"})`
+            `${[e.degree, e.fieldOfStudy].filter(Boolean).join(" ") || "?"} - ${e.institution || "?"} (${e.location || "lokasi?"}, ${e.period || "periode?"}, IPK=${e.gpa || "?"})`
         )
         .join("; ")}`
     );
@@ -296,7 +331,10 @@ export function buildCvContextSummary(rawDoc: CvDocument): string {
   if (clean.organizations.length > 0) {
     lines.push(
       `Organisasi (${clean.organizations.length}): ${clean.organizations
-        .map((o) => `${o.role || "?"} di ${o.organization || "?"}`)
+        .map(
+          (o) =>
+            `${o.role || "?"} di ${o.organization || "?"} (${o.period || "periode?"}, ${o.highlights.length} poin)`
+        )
         .join("; ")}`
     );
   } else {
@@ -314,6 +352,29 @@ export function buildCvContextSummary(rawDoc: CvDocument): string {
       ? `Sertifikasi (${clean.certifications.length}): ${clean.certifications.join("; ")}`
       : "Sertifikasi: (belum diisi)"
   );
+
+  const hasAnyContent = Boolean(
+    clean.fullName ||
+    clean.summary ||
+    clean.experiences.length > 0 ||
+    clean.projects.length > 0 ||
+    clean.educations.length > 0 ||
+    clean.organizations.length > 0 ||
+    clean.skills.length > 0
+  );
+  if (hasAnyContent) {
+    const ats = evaluateAtsScore(clean, jobDescription);
+    lines.push(
+      `Skor ATS Eksisting: ${ats.score}/100 (Kelengkapan ${ats.breakdown.completeness}/30, Metrik ${ats.breakdown.impactMetrics}/20, Kata Kerja ${ats.breakdown.actionVerbs}/15, Kata Kunci ${ats.breakdown.keywordMatch}/25, Format ${ats.breakdown.formatting}/10)`
+    );
+    const gaps = ats.warnings
+      .filter((w) => w.severity !== "pass")
+      .map((w) => w.message)
+      .slice(0, 4);
+    if (gaps.length > 0) {
+      lines.push(`Celah ATS Eksisting: ${gaps.join(" | ")}`);
+    }
+  }
 
   return lines.join("\n");
 }
