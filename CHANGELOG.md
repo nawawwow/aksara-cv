@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Google Docs-Style Collapsible Navbar (`DocsHeaderBar`):** Added a desktop minimize/expand chevron toggle (`^`/`v`) at the far right of the Tier 2 tool ribbon (plus `Ctrl+Shift+F` shortcut and `localStorage` persistence) to collapse the taller Tier 1 brand bar and maximize vertical A4 canvas space, while also adding direct _Unduh PDF_ / _Unduh DOCX_ items inside the **File** menu for quick access in compact mode.
+
 ## [1.2.1] - 2026-12-01
 
 ### Fixed
