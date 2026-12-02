@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-02
+
 ### Added
 
 - **Cross-Language CV Translation (`EN ↔ ID` via `TranslateCvDialog`, `POST /api/ai/translate`, `src/lib/ai-translate.ts`):** Added whole-document ATS-aware AI translation between English and Bahasa Indonesia triggered contextually from the `EN | ID` switcher on populated CVs (with an instant offline _Ubah Judul Seksi Saja_ alternative, while blank sheets switch immediately in 0 ms) and explicitly from the desktop `File` menu and `MobileNavDrawer` (also normalizing mixed-language CVs). Powered by structured Gemini JSON (`gemini-4-hydrogen`, `thinkingLevel: "LOW"`, `maxDuration = 60`, per-IP rate limiting, upstream `429` propagation, `AbortController` cancellation, zero fake local fallback) with verified ATS active verb injection from `ats-scorer.ts`, ID-locked deterministic merging preserving verbatim metrics, GPA, contact channels, company/institution names, and tech stacks, direct A4 canvas application, and a bottom-center success toast featuring a 1-step `Urungkan` Undo button (`Ctrl+Z`).
@@ -140,7 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/nawawwow/aksara-cv/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/nawawwow/aksara-cv/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/nawawwow/aksara-cv/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/nawawwow/aksara-cv/compare/v1.6.1...v1.7.0
