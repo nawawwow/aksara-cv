@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import { useCvStore } from "@/store/cv-store";
@@ -537,5 +537,148 @@ describe("AiInterviewStudio (/wawancara)", () => {
     );
     expect(abortedCalls).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
+  });
+
+  it("supports target page-length selection, selective per-section finalize checkboxes, and progressive SpeechRecognition mic dictation", async () => {
+    window.localStorage.setItem(INTERVIEW_TTS_MUTED_STORAGE_KEY, "true");
+
+    // Mock browser webkitSpeechRecognition cleanly
+    const recognitionState: { current: MockSpeechRecognition | null } = { current: null };
+
+    class MockSpeechRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      onresult:
+        | ((ev: {
+            resultIndex: number;
+            results: Array<{ isFinal: boolean; 0: { transcript: string }; length: number }>;
+          }) => void)
+        | null = null;
+      onerror: ((ev: { error?: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn();
+      stop = vi.fn(() => {
+        this.onend?.();
+      });
+      abort = vi.fn();
+      constructor() {
+        recognitionState.current = this;
+      }
+    }
+
+    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = MockSpeechRecognition;
+
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    let callIdx = 0;
+    const responses = [
+      {
+        bubbles: ["Halo! Nama kamu siapa?"],
+        reply: "Halo! Nama kamu siapa?",
+        intent: "rapport",
+        stage: "profile",
+        stageIndex: 1,
+        stageLabel: "Profil & Target Peran",
+        topicKey: "profile:intro",
+        readyToFinalize: false,
+      },
+      {
+        bubbles: ["Siap! Ada keahlian lain?"],
+        reply: "Siap! Ada keahlian lain?",
+        intent: "collect_fact",
+        stage: "skills_certs",
+        stageIndex: 6,
+        stageLabel: "Keahlian & Sertifikasi",
+        topicKey: "skills:main",
+        readyToFinalize: true,
+      },
+      {
+        summaryMessage: "Draf 2 halaman siap ditinjau.",
+        highlights: ["Identitas", "Keahlian"],
+        targetJobDescription: "",
+        patch: {
+          fullName: "Dewi Lestari",
+          headline: "Staff Backend Engineer",
+          skills: ["Go", "PostgreSQL", "Kubernetes"],
+        },
+      },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        sentPayloads.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+        const payload = responses[callIdx++];
+        return new Response(JSON.stringify(payload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      })
+    );
+
+    try {
+      render(<AiInterviewStudio />);
+
+      await waitFor(() => {
+        expect(screen.getByText(/Halo! Nama kamu siapa/i)).toBeInTheDocument();
+      });
+
+      // Switch target page length to 2 Hal. A4
+      fireEvent.click(screen.getByRole("button", { name: "2 Hal. A4" }));
+
+      // Use SpeechRecognition mic button to dictate reply
+      const micButton = screen.getByTestId("interview-mic-button");
+      expect(micButton).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(micButton);
+      expect(recognitionState.current).not.toBeNull();
+      expect(recognitionState.current?.lang).toBe("en-US");
+      expect(recognitionState.current?.start).toHaveBeenCalledTimes(1);
+
+      // Simulate speech recognition final result
+      act(() => {
+        recognitionState.current?.onresult?.({
+          resultIndex: 0,
+          results: [
+            {
+              isFinal: true,
+              length: 1,
+              0: { transcript: "Nama saya Dewi Lestari, Staff Backend Engineer." },
+            },
+          ],
+        });
+      });
+
+      const input = screen.getByLabelText("Balas pertanyaan wawancara AI") as HTMLTextAreaElement;
+      await waitFor(() => {
+        expect(input.value).toContain("Nama saya Dewi Lestari");
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Kirim jawaban" }));
+
+      await waitFor(() => {
+        expect(screen.getByText(/Siap! Ada keahlian lain/i)).toBeInTheDocument();
+      });
+      expect(sentPayloads[1]?.targetPageLength).toBe(2);
+
+      // Finalize and selectively uncheck "skills" before applying
+      fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
+      await waitFor(() => {
+        expect(screen.getByTestId("interview-section-checkbox-skills")).toBeInTheDocument();
+      });
+      expect(sentPayloads[2]?.targetPageLength).toBe(2);
+
+      const skillsCheckbox = screen.getByTestId("interview-section-checkbox-skills");
+      fireEvent.click(skillsCheckbox);
+      expect(skillsCheckbox).not.toBeChecked();
+
+      fireEvent.click(screen.getByRole("button", { name: /Terapkan ke Lembar CV/i }));
+
+      expect(useCvStore.getState().document.fullName).toBe("Dewi Lestari");
+      // Unchecked section must NOT be applied to the CV document
+      expect(useCvStore.getState().document.skills).toEqual([]);
+      expect(pushMock).toHaveBeenCalledWith("/");
+    } finally {
+      delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    }
   });
 });

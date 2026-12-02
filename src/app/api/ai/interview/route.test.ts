@@ -118,6 +118,7 @@ describe("POST /api/ai/interview", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("gemini-4-hydrogen:generateContent");
     const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      systemInstruction?: { parts?: Array<{ text?: string }> };
       contents?: Array<{ parts?: Array<{ text?: string }> }>;
       generationConfig?: {
         temperature?: number;
@@ -125,13 +126,16 @@ describe("POST /api/ai/interview", () => {
         responseSchema?: { required?: string[] };
       };
     };
+    const systemText = sentPayload.systemInstruction?.parts?.[0]?.text ?? "";
     const promptText = sentPayload.contents?.[0]?.parts?.[0]?.text ?? "";
+    expect(systemText).toContain("RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV");
+    expect(systemText).toContain("engineered");
+    expect(promptText).not.toContain("RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV");
     expect(promptText).toContain("<current_topic_key>profile:intro</current_topic_key>");
     expect(promptText).toContain("<current_topic_probe_count>1</current_topic_probe_count>");
+    expect(promptText).toContain("<target_page_length>1_page_concise</target_page_length>");
     expect(promptText).toContain("Dicari Full-Stack Engineer menguasai Next.js dan Docker");
-    expect(promptText).toContain("RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV");
     expect(promptText).toContain("Bahasa CV: English");
-    expect(promptText).toContain("engineered");
     expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
     expect(sentPayload.generationConfig?.temperature).toBeUndefined();
     expect(sentPayload.generationConfig?.responseSchema?.required).toEqual([
@@ -327,6 +331,7 @@ describe("POST /api/ai/interview", () => {
     expect(body.highlights).toHaveLength(2);
 
     const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      systemInstruction?: { parts?: Array<{ text?: string }> };
       contents?: Array<{ parts?: Array<{ text?: string }> }>;
       generationConfig?: {
         thinkingConfig?: { thinkingLevel?: string };
@@ -337,8 +342,14 @@ describe("POST /api/ai/interview", () => {
         };
       };
     };
-    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain(
+    expect(sentPayload.systemInstruction?.parts?.[0]?.text).toContain(
       "RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV"
+    );
+    expect(sentPayload.systemInstruction?.parts?.[0]?.text).toContain(
+      "TARGET PANJANG CV: 1 Halaman A4"
+    );
+    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain(
+      "<target_page_length>1_page_concise</target_page_length>"
     );
     expect(sentPayload.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "MEDIUM" });
     expect(sentPayload.generationConfig?.responseSchema?.properties?.patch?.required).toEqual([
@@ -454,5 +465,81 @@ describe("POST /api/ai/interview", () => {
     // Must NOT fail with 400 validation error on partial contact fields; propagates upstream 429 cleanly
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("60");
+  });
+
+  it("injects 2-page target guidance on finalize and compacts older turns when transcript exceeds threshold", async () => {
+    process.env.GEMINI_API_KEY = "test-server-key";
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      summaryMessage: "Draf 2 halaman siap.",
+                      highlights: ["Pengalaman mendalam"],
+                      targetJobDescription: "",
+                      patch: {
+                        fullName: "Arif Budiman",
+                        headline: "Staff Backend Engineer",
+                        contact: {
+                          email: "",
+                          phone: "",
+                          location: "",
+                          linkedin: "",
+                          portfolio: "",
+                        },
+                        summary: "",
+                        experiences: [],
+                        projects: [],
+                        educations: [],
+                        organizations: [],
+                        skills: ["Go"],
+                        certifications: [],
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const longMessages = Array.from({ length: 48 }, (_, i) => ({
+      role: i % 2 === 0 ? ("assistant" as const) : ("user" as const),
+      content: `Giliran percakapan ke-${i + 1}`,
+    }));
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/ai/interview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.1.0.15" },
+        body: JSON.stringify({
+          action: "finalize",
+          targetPageLength: 2,
+          currentDocument: createEmptyCvDraft(),
+          messages: longMessages,
+        }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const sentPayload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      systemInstruction?: { parts?: Array<{ text?: string }> };
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
+    };
+    expect(sentPayload.systemInstruction?.parts?.[0]?.text).toContain(
+      "TARGET PANJANG CV: 2 Halaman A4"
+    );
+    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain(
+      "<target_page_length>2_pages_detailed</target_page_length>"
+    );
+    expect(sentPayload.contents?.[0]?.parts?.[0]?.text).toContain("<earlier_conversation_digest");
   });
 });
