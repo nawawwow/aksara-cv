@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { SAMPLE_CV_DRAFTS } from "./cv-fixtures";
-import { buildCvPdfBuffer, sanitizePdfDownloadFilename } from "./pdf-builder";
+import { buildCvPdfBuffer, normalizePdfText, sanitizePdfDownloadFilename } from "./pdf-builder";
 
 async function extractPdfPages(buffer: Buffer): Promise<string[]> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -118,5 +118,41 @@ describe("buildCvPdfBuffer (Pure Harvard Vector PDF)", () => {
     expect(pages.length).toBe(2);
     expect(pages[0]).toContain("RAKA PRATAMA");
     expect(pages[1]).toContain("SERTIFIKASI & LISENSI");
+  });
+
+  it("transliterates non-Latin-1 Unicode symbols cleanly instead of dropping glyphs in exported PDF", async () => {
+    expect(normalizePdfText("EN↔ID · A → B ← C · ≥95% · ≤16ms · ★Top")).toBe(
+      "EN/ID · A -> B <- C · >=95% · <=16ms · *Top"
+    );
+
+    const base = SAMPLE_CV_DRAFTS[0]!;
+    const unicodeDoc = {
+      ...base,
+      headline: "Full-Stack Engineer · EN↔ID Localization",
+      summary: "Delivered ≤16ms render latency and ≥99.9% uptime across Web → Mobile pipelines.",
+      projects: [
+        {
+          id: "proj-unicode",
+          name: "AksaraCV — EN↔ID Translator",
+          role: "Lead Engineer",
+          context: "★ Flagship",
+          period: "2025 – Present",
+          highlights: [
+            "Built EN↔ID structured translator achieving ≥95% ATS retention and latency ≤50ms (API → UI).",
+          ],
+        },
+      ],
+    };
+
+    const buffer = await buildCvPdfBuffer(unicodeDoc);
+    const [text] = await extractPdfPages(buffer);
+
+    expect(text).toContain("EN/ID Localization");
+    expect(text).toContain("<=16ms");
+    expect(text).toContain(">=99.9%");
+    expect(text).toContain("Web -> Mobile");
+    expect(text).toContain("* Flagship");
+    expect(text).toContain(">=95% ATS retention");
+    expect(text).not.toContain("ENID");
   });
 });
