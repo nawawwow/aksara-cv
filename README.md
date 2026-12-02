@@ -26,6 +26,7 @@ All interface copy, guided placeholders, sample Indonesian profiles, and ATS dia
 - **Compact Mobile Navigation & Thumb Ergonomics:** Features a `56px` single-row mobile top bar (`44px` touch targets), slide-over left menu drawer (`MobileNavDrawer`), compact `56px` read-only `SamplePreviewModal` with dropdown switcher and independent modal zoom, and inverse-scaled focus controls at small zoom levels.
 - **Zero-Paywall Direct Vector PDF & OOXML DOCX Export:** Generates and downloads ATS-safe, selectable-text Pure Harvard `.pdf` files directly via `POST /api/export/pdf` (with embedded `Source Serif 4` fonts and clickable contact links — no browser Print dialog required), keeps a 1:1 semantic `@media print` mirror (`#aksara-a4-print-sheet`) for `Ctrl+P`, and generates Pure Harvard `.docx` files via `POST /api/export/docx` (both with per-IP rate limiting and strict Zod schema validation). Empty placeholder fields are omitted automatically on export.
 - **AI PDF & DOCX CV Import (`Impor CV` & `POST /api/ai/import-cv`):** Drag-and-drop modal accessible from the Tier 2 toolbar, desktop `File` menu, and `MobileNavDrawer` supporting `.pdf` (native multimodal parsing via `gemini-4-hydrogen` for single-column, 2-column Canva, and scanned PDFs) and `.docx` (server-side `mammoth` extraction → structured JSON) up to 4 MB, with auto-detected `ID`/`EN` locale, live deterministic ATS score preview, `ConfirmDialog` overwrite protection, and 1-step Undo (`Ctrl+Z`).
+- **Cross-Language CV Translation (`EN ↔ ID` via `TranslateCvDialog` & `POST /api/ai/translate`):** Smart `EN | ID` switcher (instant `0ms` header toggle on blank sheets; 2-option modal offering whole-CV AI translation or instant header-only switch on populated sheets) plus explicit `Terjemahkan CV (EN ↔ ID)` entries in the desktop `File` menu and `MobileNavDrawer` (also normalizing mixed-language CVs). Powered by whole-document structured Gemini JSON (`gemini-4-hydrogen`) with verified ATS active verb injection, strict verbatim preservation of metrics, GPA, contact channels, company/institution names, and tech stacks, direct A4 application, and 1-step Undo (`Ctrl+Z` + inline `Urungkan` toast).
 - **Read-Only Indonesian Sample Preview:** Lets users inspect three curated Indonesian Harvard CV profiles (*Software Engineer*, *Fresh Graduate Manajemen*, *Admin Operasional & Logistik*) in actual-fit A4 preview before applying them to the active sheet (guarded by `ConfirmDialog` + Undo).
 - **Slide-Over ATS Diagnostics & Job Description Matcher:** Evaluates section completeness, measurable impact metrics, action verbs, and keyword coverage live against a pasted target job description without cluttering the document canvas.
 - **Accessible Guardrails & Non-Intrusive Feedback:** Uses focus-trapped accessible dialogs (`useDialogA11y`), explicit confirmation dialogs (`ConfirmDialog`) for destructive resets/overwrites, `ExportFilenameDialog` before saving files, and a floating bottom-center `ErrorToast` that pauses on hover/focus.
@@ -49,6 +50,8 @@ flowchart LR
     Editor --> Sample["Read-Only Sample Preview Modal"]
     Editor --> ImportModal["PDF / DOCX Import Modal"]
     ImportModal --> ImportAPI["POST /api/ai/import-cv (Gemini 4 / Mammoth)"]
+    Editor --> TranslateModal["Cross-Language Translate Dialog (EN <-> ID)"]
+    TranslateModal --> TranslateAPI["POST /api/ai/translate (Gemini 4 ATS Translator)"]
     Interview --> InterviewAPI["POST /api/ai/interview (Gemini 4 Career Coach)"]
     Interview --> TtsAPI["POST /api/ai/tts (Gemini 3.8 Flash TTS)"]
     Editor --> PdfAPI["POST /api/export/pdf (PDFKit Vector Builder)"]
@@ -84,14 +87,14 @@ aksara-cv/
 ├── vitest.config.mts          # Vitest ESM unit/integration test configuration
 └── src/
     ├── app/                   # App Router entry (/ editor, /wawancara, icon.svg, apple-icon.png, opengraph-image.png, redirects, robots/sitemap)
-    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, /api/ai/interview, /api/ai/tts, /api/ai/import-cv, opt-in /api/ai/rewrite)
+    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, /api/ai/interview, /api/ai/tts, /api/ai/import-cv, /api/ai/translate, opt-in /api/ai/rewrite)
     ├── components/
     │   ├── ats/               # ATS score gauge & JD keyword gap diagnostics
-    │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, import modal, drawers, modals & toast
+    │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, import & translate modals, drawers, dialogs & toast
     │   ├── interview/         # Distraction-free /wawancara AI Career Coach & parallel-prefetch TTS hook
     │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
     │   └── ui/                # Brand lockups (AksaraLogo, AksaraMark) & UI primitives (Button, Input, AtsBadge, DossierCard)
-    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, ai-interview, ai-import, pdf-builder, docx-builder, export-pdf, rate-limit, request-ip)
+    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, ai-interview, ai-import, ai-translate, pdf-builder, docx-builder, export-pdf, rate-limit, request-ip)
     ├── store/                 # Single-document Zustand store & IndexedDB/localStorage/memory adapter
     └── styles/                # Tailwind CSS v4 tokens, portable W3C/CSS brand tokens (styles/brand/), inline field cues & @media print rules
 ```
@@ -134,8 +137,8 @@ Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Co
 | `NEXT_PUBLIC_APP_URL` | Canonical base URL for OpenGraph, `robots.txt`, and `sitemap.xml` | `string` | `http://localhost:3000` | Yes |
 | `NEXT_PUBLIC_DEFAULT_LOCALE` | Default CV document header & placeholder locale (`en` for English, `id` for Bahasa Indonesia; UI remains Bahasa Indonesia) | `string` | `en` | Yes |
 | `NEXT_PUBLIC_ENABLE_AI` | Opt-in toggle for AI Co-Writer UI & `/api/ai/rewrite` (`true` to enable; held off by default in `v1.0.0`) | `boolean` | `false` | No |
-| `GEMINI_API_KEY` | Optional server-side Google Gemini API key powering `/api/ai/interview`, `/api/ai/tts`, `/api/ai/import-cv` (active by default), and opt-in `/api/ai/rewrite` | `string` | `""` | No |
-| `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/interview`, `/api/ai/import-cv` (defaults to `gemini-4-hydrogen`), and `/api/ai/rewrite` | `string` | `gemini-4-hydrogen` | No |
+| `GEMINI_API_KEY` | Optional server-side Google Gemini API key powering `/api/ai/interview`, `/api/ai/tts`, `/api/ai/import-cv`, `/api/ai/translate` (active by default), and opt-in `/api/ai/rewrite` | `string` | `""` | No |
+| `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/interview`, `/api/ai/import-cv`, `/api/ai/translate` (defaults to `gemini-4-hydrogen`), and `/api/ai/rewrite` | `string` | `gemini-4-hydrogen` | No |
 | `AI_TTS_MODEL_NAME` | Target Gemini TTS model identifier used by `/api/ai/tts` via Interactions API | `string` | `gemini-3.8-flash-tts` | No |
 | `AI_TTS_VOICE` | Prebuilt studio voice name used by `/api/ai/tts` | `string` | `Sulafat` | No |
 | `NEXT_ALLOWED_DEV_ORIGINS` | Optional comma-separated extra dev hostnames/IPs allowed for Next.js 16 HMR | `string` | `""` | No |
@@ -198,7 +201,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (25 files, 127 tests)
+# Run the complete Vitest suite (27 files, 136 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks

@@ -45,6 +45,10 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     const enToggle = screen.getByRole("button", { name: /^EN$/i });
     fireEvent.click(enToggle);
 
+    // Populated CV opens smart TranslateCvDialog; choosing header-only switches labels offline
+    const localeDialog = screen.getByRole("dialog", { name: /Ubah Bahasa CV ke English/i });
+    fireEvent.click(within(localeDialog).getByRole("button", { name: /Ubah Judul Seksi Saja/i }));
+
     expect(screen.getAllByText("Work Experience").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Projects").length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector("#aksara-a4-editor-sheet")).not.toBeNull();
@@ -719,5 +723,94 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     // Ctrl+- must NOT zoom the background A4 sheet while ExportFilenameDialog is open
     fireEvent.keyDown(window, { key: "-", ctrlKey: true });
     expect(zoomViewport.getAttribute("data-zoom-percent")).toBe(zoomBefore);
+  });
+
+  it("translates a populated CV cross-language via smart EN|ID dialog with Retry on 503, direct apply, success Undo toast, and instant blank-sheet switching", async () => {
+    const sample = structuredClone(SAMPLE_CV_DRAFTS[0]!);
+    const originalHeadline = sample.headline;
+    const translatedDoc = {
+      ...structuredClone(sample),
+      id: "aksara-cv-document",
+      cvLocale: "en" as const,
+      headline: "Full-Stack Software Engineer · React, TypeScript & Node.js",
+      summary: "Software Engineer with 3+ years of experience delivering accessible web apps.",
+    };
+
+    let attempt = 0;
+    const fetchMock = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        return new Response(
+          JSON.stringify({
+            error:
+              "Layanan Terjemahkan CV AI sedang tidak tersedia karena konfigurasi GEMINI_API_KEY server belum aktif.",
+          }),
+          { status: 503, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          document: translatedDoc,
+          targetLocale: "en",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<CvEditorWorkspace />);
+
+    // 1. Clicking EN on a populated ID CV opens TranslateCvDialog
+    fireEvent.click(screen.getByRole("button", { name: /^EN$/i }));
+    const dialog = screen.getByRole("dialog", { name: /Ubah Bahasa CV ke English/i });
+    expect(dialog).toBeInTheDocument();
+
+    // 2. First attempt returns 503 -> honest inline error + Coba Lagi succeeds and applies directly
+    fireEvent.click(within(dialog).getByRole("button", { name: /Terjemahkan Seluruh CV \(AI\)/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(/GEMINI_API_KEY/i);
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: /Coba Lagi/i }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Ubah Bahasa CV ke English/i })
+      ).not.toBeInTheDocument();
+    });
+
+    expect(useCvStore.getState().document.cvLocale).toBe("en");
+    expect(screen.getByLabelText("Headline atau Jabatan Target")).toHaveValue(
+      "Full-Stack Software Engineer · React, TypeScript & Node.js"
+    );
+
+    // 3. Success toast offers inline 1-step Urungkan button restoring original Indonesian prose & locale
+    const statusToast = screen.getByRole("status");
+    expect(statusToast).toHaveTextContent(/CV berhasil diterjemahkan ke English/i);
+    fireEvent.click(within(statusToast).getByRole("button", { name: /^Urungkan$/i }));
+
+    expect(useCvStore.getState().document.cvLocale).toBe("id");
+    expect(screen.getByLabelText("Headline atau Jabatan Target")).toHaveValue(originalHeadline);
+
+    // 4. Explicit File -> Terjemahkan CV (EN ↔ ID) works on populated CV and warns on blank sheet
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Terjemahkan CV \(EN ↔ ID\)/i }));
+    const explicitDialog = screen.getByRole("dialog", { name: /Terjemahkan Isi CV/i });
+    expect(explicitDialog).toBeInTheDocument();
+    fireEvent.click(
+      within(explicitDialog).getByRole("button", { name: /Tutup dialog terjemahan CV/i })
+    );
+
+    // 5. Blank sheet switches EN|ID instantaneously with zero dialog and guards File -> Terjemahkan CV
+    act(() => {
+      useCvStore.setState({ document: createEmptyCvDraft({ id: "aksara-cv-document" }) });
+    });
+    expect(useCvStore.getState().document.cvLocale).toBe("en");
+    fireEvent.click(screen.getByRole("button", { name: /^ID$/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(useCvStore.getState().document.cvLocale).toBe("id");
+
+    fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Terjemahkan CV \(EN ↔ ID\)/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/terlebih dahulu sebelum menerjemahkan/i);
   });
 });

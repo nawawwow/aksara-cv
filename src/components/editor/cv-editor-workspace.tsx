@@ -5,17 +5,18 @@ import { CvPreview } from "@/components/preview";
 import type { ImportCvFileType } from "@/lib/ai-import";
 import { evaluateAtsScore, extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
 import { getSampleCvById } from "@/lib/cv-fixtures";
-import { hasMeaningfulCvContent, type CvDocument } from "@/lib/cv-schema";
+import { hasMeaningfulCvContent, type CvDocument, type CvLocale } from "@/lib/cv-schema";
 import { parseCvJsonBackup, useCvStore } from "@/store/cv-store";
 import { AiRewriteDrawer } from "./ai-rewrite-drawer";
 import { AtsDrawer } from "./ats-drawer";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CvImportModal } from "./cv-import-modal";
 import { DocsHeaderBar } from "./docs-header-bar";
-import { ErrorToast, type ErrorToastItem } from "./error-toast";
+import { ErrorToast, type ErrorToastAction, type ErrorToastItem } from "./error-toast";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
 import { InterviewFab } from "./interview-fab";
 import { SamplePreviewModal } from "./sample-preview-modal";
+import { TranslateCvDialog, type TranslateDialogMode } from "./translate-cv-dialog";
 import type { AiRewriteTarget } from "./types";
 import { A4_PAGE_WIDTH_PX, getStackedA4Height } from "./use-a4-pagination";
 import { useCanvasZoom } from "./use-canvas-zoom";
@@ -61,6 +62,10 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const [pageCount, setPageCount] = useState(1);
   const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [translateDialog, setTranslateDialog] = useState<{
+    mode: TranslateDialogMode;
+    targetLocale: CvLocale;
+  } | null>(null);
   const [atsDrawerOpen, setAtsDrawerOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<AiRewriteTarget | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation>(null);
@@ -69,7 +74,12 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const aiEnabled = process.env.NEXT_PUBLIC_ENABLE_AI === "true";
 
   const hasActiveModal = Boolean(
-    previewSampleId || importModalOpen || atsDrawerOpen || aiTarget || pendingConfirm
+    previewSampleId ||
+    importModalOpen ||
+    translateDialog ||
+    atsDrawerOpen ||
+    aiTarget ||
+    pendingConfirm
   );
 
   const zoom = useCanvasZoom(stageRef, {
@@ -84,7 +94,12 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
 
   const showErrorToast = useCallback((message: string) => {
     toastCounterRef.current += 1;
-    setErrorToast({ id: toastCounterRef.current, message });
+    setErrorToast({ id: toastCounterRef.current, message, tone: "error" });
+  }, []);
+
+  const showSuccessToast = useCallback((message: string, action?: ErrorToastAction) => {
+    toastCounterRef.current += 1;
+    setErrorToast({ id: toastCounterRef.current, message, tone: "success", action });
   }, []);
 
   const dismissErrorToast = useCallback(() => {
@@ -215,6 +230,52 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     [cvDoc, applyImportedDocument]
   );
 
+  const handleRequestLocaleSwitch = useCallback(
+    (targetLocale: CvLocale) => {
+      if (targetLocale === cvDoc.cvLocale) return;
+      if (!hasMeaningfulCvContent(cvDoc)) {
+        updateDocument({ cvLocale: targetLocale });
+        return;
+      }
+      setTranslateDialog({ mode: "locale-switch", targetLocale });
+    },
+    [cvDoc, updateDocument]
+  );
+
+  const handleOpenTranslateModal = useCallback(() => {
+    if (!hasMeaningfulCvContent(cvDoc)) {
+      showErrorToast("Tulis atau impor isi CV terlebih dahulu sebelum menerjemahkan.");
+      return;
+    }
+    setTranslateDialog({
+      mode: "explicit",
+      targetLocale: cvDoc.cvLocale === "en" ? "id" : "en",
+    });
+  }, [cvDoc, showErrorToast]);
+
+  const handleApplyHeaderOnlyLocale = useCallback(
+    (targetLocale: CvLocale) => {
+      setTranslateDialog(null);
+      updateDocument({ cvLocale: targetLocale }, { immediate: true });
+    },
+    [updateDocument]
+  );
+
+  const handleApplyTranslatedDocument = useCallback(
+    (translatedDoc: CvDocument, targetLocale: CvLocale) => {
+      setTranslateDialog(null);
+      updateDocument(() => translatedDoc, { immediate: true });
+      const targetName = targetLocale === "en" ? "English" : "Bahasa Indonesia";
+      showSuccessToast(`CV berhasil diterjemahkan ke ${targetName}.`, {
+        label: "Urungkan",
+        onClick: () => {
+          undo();
+        },
+      });
+    },
+    [updateDocument, showSuccessToast, undo]
+  );
+
   const handleConfirmPendingAction = useCallback(() => {
     const action = pendingConfirm;
     setPendingConfirm(null);
@@ -337,7 +398,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         }}
         onPreviewSample={setPreviewSampleId}
         onRequestResetBlank={() => setPendingConfirm({ type: "reset" })}
-        onUpdateDocument={(patch) => updateDocument(patch)}
+        onRequestLocaleSwitch={handleRequestLocaleSwitch}
         onToggleSection={toggleSectionVisibility}
         onMoveSection={moveSection}
         onResetSectionOrder={resetSectionOrder}
@@ -347,6 +408,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         onExportJson={exportDocumentJson}
         onImportJsonContent={handleImportJsonContent}
         onOpenImportCvModal={() => setImportModalOpen(true)}
+        onOpenTranslateModal={handleOpenTranslateModal}
         onError={showErrorToast}
         onFocusFullName={focusFullNameField}
       />
@@ -406,6 +468,18 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         jobDescription={jobDescription}
         onApplyDocument={handleRequestApplyImportedCv}
         onClose={() => setImportModalOpen(false)}
+      />
+
+      <TranslateCvDialog
+        open={translateDialog !== null}
+        mode={translateDialog?.mode ?? "locale-switch"}
+        document={cvDoc}
+        initialTargetLocale={
+          translateDialog?.targetLocale ?? (cvDoc.cvLocale === "en" ? "id" : "en")
+        }
+        onApplyHeaderOnly={handleApplyHeaderOnlyLocale}
+        onApplyTranslatedDocument={handleApplyTranslatedDocument}
+        onClose={() => setTranslateDialog(null)}
       />
 
       <AtsDrawer

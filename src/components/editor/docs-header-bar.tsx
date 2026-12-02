@@ -13,6 +13,7 @@ import {
   FileUp,
   FolderOpen,
   Gauge,
+  Languages,
   LayoutList,
   Maximize2,
   Menu,
@@ -108,7 +109,7 @@ export interface DocsHeaderBarProps {
   zoom: EditorZoomControlState;
   onPreviewSample: (sampleId: string) => void;
   onRequestResetBlank: () => void;
-  onUpdateDocument: (patch: Partial<CvDocument>) => void;
+  onRequestLocaleSwitch: (locale: CvLocale) => void;
   onToggleSection: (section: CvSectionKey) => void;
   onMoveSection: (section: CvSectionKey, direction: "up" | "down") => void;
   onResetSectionOrder: () => void;
@@ -118,6 +119,7 @@ export interface DocsHeaderBarProps {
   onExportJson: () => string;
   onImportJsonContent: (jsonString: string) => void;
   onOpenImportCvModal: () => void;
+  onOpenTranslateModal: () => void;
   onError: (message: string) => void;
   onFocusFullName?: () => void;
 }
@@ -134,7 +136,7 @@ export function DocsHeaderBar({
   zoom,
   onPreviewSample,
   onRequestResetBlank,
-  onUpdateDocument,
+  onRequestLocaleSwitch,
   onToggleSection,
   onMoveSection,
   onResetSectionOrder,
@@ -144,6 +146,7 @@ export function DocsHeaderBar({
   onExportJson,
   onImportJsonContent,
   onOpenImportCvModal,
+  onOpenTranslateModal,
   onError,
   onFocusFullName,
 }: DocsHeaderBarProps) {
@@ -275,7 +278,11 @@ export function DocsHeaderBar({
     reader.readAsText(file);
   };
 
-  const setLocale = (cvLocale: CvLocale) => onUpdateDocument({ cvLocale });
+  const setLocale = (cvLocale: CvLocale) => {
+    if (cvLocale !== cvDoc.cvLocale) {
+      onRequestLocaleSwitch(cvLocale);
+    }
+  };
   const scoreVariant = getAtsScoreVariant(atsScore);
 
   const orderedSections = getOrderedSectionKeys(cvDoc);
@@ -618,6 +625,18 @@ export function DocsHeaderBar({
                     <button
                       type="button"
                       role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenTranslateModal();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
+                    >
+                      <Languages className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                      <span>Terjemahkan CV (EN ↔ ID)</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       onClick={() => openExportDialog("json")}
                       className="flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-[13px] font-medium text-primary hover:bg-neutral"
                     >
@@ -933,6 +952,7 @@ export function DocsHeaderBar({
         onRequestExportJson={() => openExportDialog("json")}
         onTriggerImportJson={() => fileInputRef.current?.click()}
         onOpenImportCvModal={onOpenImportCvModal}
+        onOpenTranslateModal={onOpenTranslateModal}
       />
 
       <ExportFilenameDialog

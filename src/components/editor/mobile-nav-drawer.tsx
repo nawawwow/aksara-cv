@@ -6,6 +6,7 @@ import {
   ArrowUp,
   FileDown,
   FileUp,
+  Languages,
   Maximize2,
   Minus,
   Plus,
@@ -62,6 +63,7 @@ export interface MobileNavDrawerProps {
   onRequestExportJson: () => void;
   onTriggerImportJson: () => void;
   onOpenImportCvModal: () => void;
+  onOpenTranslateModal: () => void;
 }
 
 /**
@@ -87,6 +89,7 @@ export function MobileNavDrawer({
   onRequestExportJson,
   onTriggerImportJson,
   onOpenImportCvModal,
+  onOpenTranslateModal,
 }: MobileNavDrawerProps) {
   const panelRef = useRef<HTMLElement>(null);
 
@@ -153,7 +156,12 @@ export function MobileNavDrawer({
               <button
                 type="button"
                 aria-pressed={document.cvLocale === "en"}
-                onClick={() => onLocaleChange("en")}
+                onClick={() => {
+                  if (document.cvLocale !== "en") {
+                    onClose();
+                    onLocaleChange("en");
+                  }
+                }}
                 className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
                   document.cvLocale === "en"
                     ? "bg-primary text-on-primary"
@@ -165,7 +173,12 @@ export function MobileNavDrawer({
               <button
                 type="button"
                 aria-pressed={document.cvLocale === "id"}
-                onClick={() => onLocaleChange("id")}
+                onClick={() => {
+                  if (document.cvLocale !== "id") {
+                    onClose();
+                    onLocaleChange("id");
+                  }
+                }}
                 className={`min-h-[44px] min-w-[44px] rounded-[3px] px-3 text-[12px] font-semibold transition-colors ${
                   document.cvLocale === "id"
                     ? "bg-primary text-on-primary"
@@ -272,6 +285,17 @@ export function MobileNavDrawer({
               >
                 <FileUp className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Impor CV (PDF / DOCX)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenTranslateModal();
+                }}
+                className="col-span-2 flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-outline bg-surface px-2.5 text-[12.5px] font-semibold text-primary hover:bg-neutral"
+              >
+                <Languages className="h-4 w-4 shrink-0 text-tertiary" aria-hidden="true" />
+                <span>Terjemahkan CV (EN ↔ ID)</span>
               </button>
               <button
                 type="button"
