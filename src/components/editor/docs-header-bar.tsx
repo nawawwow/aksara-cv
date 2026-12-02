@@ -876,35 +876,41 @@ export function DocsHeaderBar({
                   pageBudget !== undefined &&
                   pageBudget.fillPercent >= 80 &&
                   pageBudget.approxLinesRemaining <= 5;
+                const isWarningCapsule = pageCount > 1 || isTightPage;
                 const badgeTitle = pageBudget
                   ? formatPageBudgetTitle(pageBudget)
                   : `${pageCount} Hal. A4`;
                 return (
-                  <span className="hidden items-center gap-1.5 lg:inline-flex">
-                    <span
-                      data-testid="a4-page-count-badge"
-                      title={badgeTitle}
-                      aria-label={badgeTitle}
-                      className={`inline-flex rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium ${
-                        pageCount > 1 || isTightPage
-                          ? "border-warning/40 bg-warning/10 text-warning"
-                          : "border-outline bg-surface text-secondary"
-                      }`}
-                    >
-                      {pageCount} Hal. A4
-                    </span>
+                  <span
+                    data-testid="a4-page-capsule"
+                    title={badgeTitle}
+                    aria-label={badgeTitle}
+                    className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium whitespace-nowrap lg:inline-flex ${
+                      isWarningCapsule
+                        ? "border-warning/40 bg-warning/10 text-warning"
+                        : "border-outline bg-surface text-secondary"
+                    }`}
+                  >
+                    <span data-testid="a4-page-count-badge">{pageCount} Hal. A4</span>
                     {pageBudget && pageBudget.fillPercent > 0 ? (
-                      <span
-                        data-testid="a4-page-headroom"
-                        title={badgeTitle}
-                        className={`tabular-metric hidden font-mono text-[11px] min-[1200px]:inline ${
-                          isTightPage ? "font-semibold text-warning" : "text-secondary"
-                        }`}
-                      >
-                        {pageBudget.approxLinesRemaining <= 0
-                          ? "Penuh"
-                          : `Sisa ~${pageBudget.approxLinesRemaining} brs`}
-                      </span>
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={`hidden h-3 w-px min-[1100px]:inline-block ${
+                            isWarningCapsule ? "bg-warning/35" : "bg-outline"
+                          }`}
+                        />
+                        <span
+                          data-testid="a4-page-headroom"
+                          className={`tabular-metric hidden min-[1100px]:inline ${
+                            isTightPage ? "font-semibold text-warning" : ""
+                          }`}
+                        >
+                          {pageBudget.approxLinesRemaining <= 0
+                            ? "Penuh"
+                            : `Sisa ~${pageBudget.approxLinesRemaining} brs`}
+                        </span>
+                      </>
                     ) : null}
                   </span>
                 );

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "@/lib/cv-fixtures";
 import { useCvStore } from "@/store/cv-store";
 import { CvEditorWorkspace } from "./cv-editor-workspace";
+import { DocsHeaderBar } from "./docs-header-bar";
 
 const pushMock = vi.fn();
 
@@ -958,5 +959,62 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     fireEvent.click(within(importDialog2).getByTestId("import-apply-open-interview"));
     expect(useCvStore.getState().document.fullName).toBe("Nadia Kusuma");
     expect(pushMock).toHaveBeenCalledWith("/wawancara");
+  });
+
+  it("renders remaining A4 lines inside the desktop and mobile page capsules", () => {
+    const noop = () => {};
+    render(
+      <DocsHeaderBar
+        document={structuredClone(SAMPLE_CV_DRAFTS[0]!)}
+        atsScore={86}
+        pageCount={1}
+        pageBudget={{
+          pageCount: 1,
+          remainingHeightPx: 204,
+          approxLinesRemaining: 12,
+          fillPercent: 80,
+        }}
+        canUndo={false}
+        canRedo={false}
+        zoom={{
+          mode: "fit",
+          fitZoom: 1,
+          zoomPercent: 100,
+          canZoomIn: true,
+          canZoomOut: true,
+          onZoomIn: noop,
+          onZoomOut: noop,
+          onSelectPreset: noop,
+          onSelectFit: noop,
+        }}
+        onPreviewSample={noop}
+        onRequestResetBlank={noop}
+        onRequestLocaleSwitch={noop}
+        onToggleSection={noop}
+        onMoveSection={noop}
+        onResetSectionOrder={noop}
+        onUndo={noop}
+        onRedo={noop}
+        onOpenAtsDrawer={noop}
+        onExportJson={() => "{}"}
+        onImportJsonContent={noop}
+        onOpenImportCvModal={noop}
+        onOpenTranslateModal={noop}
+        onError={noop}
+      />
+    );
+
+    const desktopCapsule = screen.getByTestId("a4-page-capsule");
+    expect(within(desktopCapsule).getByTestId("a4-page-count-badge")).toHaveTextContent(
+      "1 Hal. A4"
+    );
+    expect(within(desktopCapsule).getByTestId("a4-page-headroom")).toHaveTextContent(
+      "Sisa ~12 brs"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Buka menu editor" }));
+    const mobileCapsule = screen.getByTestId("mobile-a4-page-capsule");
+    expect(mobileCapsule).toHaveTextContent("1 Hal. A4");
+    expect(mobileCapsule).toHaveTextContent("Sisa ~12 brs");
   });
 });
