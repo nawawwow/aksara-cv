@@ -244,7 +244,7 @@ describe("evaluateAtsScore", () => {
 
   it("extracts high-signal technical bigrams and slash compounds while filtering English/Indonesian JD filler words", () => {
     const jd =
-      "We are looking for a strong remote/hybrid candidate to build, develop, and maintain scalable solutions across Machine Learning, Next.js, REST API, CI/CD, Tailwind CSS, and Unit Testing. Responsibilities include collaborating within teams as a bonus.";
+      "We are looking for a strong remote/hybrid candidate skilled in building, developing, and maintaining scalable solutions of Machine Learning, Next.js, REST API, CI/CD, Tailwind CSS, and Unit Testing. Responsibilities include collaborating within teams as a bonus.";
     const kws = extractKeywordsFromJobDescription(jd);
     const lower = kws.map((k) => k.toLowerCase());
 
@@ -268,6 +268,9 @@ describe("evaluateAtsScore", () => {
       "remote",
       "candidate",
       "responsibilities",
+      "skilled",
+      "in",
+      "of",
     ]) {
       expect(lower).not.toContain(filler);
     }

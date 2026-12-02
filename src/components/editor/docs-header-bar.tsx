@@ -897,7 +897,7 @@ export function DocsHeaderBar({
                       <span
                         data-testid="a4-page-headroom"
                         title={badgeTitle}
-                        className={`tabular-metric hidden font-mono text-[11px] xl:inline ${
+                        className={`tabular-metric hidden font-mono text-[11px] min-[1200px]:inline ${
                           isTightPage ? "font-semibold text-warning" : "text-secondary"
                         }`}
                       >
