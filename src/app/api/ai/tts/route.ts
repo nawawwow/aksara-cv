@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
-import { getClientIp } from "@/lib/request-ip";
+import {
+  buildRateLimitResponse,
+  classifyUpstreamAiError,
+  createAiRouteRateLimiter,
+  logAiRouteTelemetry,
+  parseJsonRequestBody,
+} from "@/lib/ai-route-guard";
+import { callGeminiInteractionsTts } from "@/lib/gemini-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -11,17 +17,12 @@ const GEMINI_TTS_TIMEOUT_MS = 20_000;
 const DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts";
 const DEFAULT_TTS_VOICE = "Sulafat";
 const CONSULTANT_TTS_STYLE = "warm, friendly";
-const GEMINI_INTERACTIONS_ENDPOINT =
-  "https://generativelanguage.googleapis.com/v1beta/interactions";
 
-const perIpLimiter = createSlidingWindowRateLimiter({
-  limit: 240,
+const ttsRateLimiter = createAiRouteRateLimiter({
+  ipLimit: 240,
+  globalLimit: 1200,
   windowMs: 10 * 60_000,
-});
-
-const globalBurstLimiter = createSlidingWindowRateLimiter({
-  limit: 1200,
-  windowMs: 10 * 60_000,
+  keyPrefix: "tts",
 });
 
 const ttsRequestSchema = z.object({
@@ -51,18 +52,7 @@ interface GeminiInteractionResponse {
  * Resets in-memory TTS rate limiters (intended for deterministic integration tests).
  */
 export function resetTtsRateLimiter(): void {
-  perIpLimiter.reset();
-  globalBurstLimiter.reset();
-}
-
-class UpstreamHttpError extends Error {
-  readonly status: number;
-
-  constructor(status: number) {
-    super(`Gemini TTS HTTP ${status}`);
-    this.name = "UpstreamHttpError";
-    this.status = status;
-  }
+  ttsRateLimiter.reset();
 }
 
 function logTtsTelemetry(params: {
@@ -73,12 +63,7 @@ function logTtsTelemetry(params: {
   rateLimited: boolean;
   upstreamStatus?: number;
 }): void {
-  console.info(
-    JSON.stringify({
-      route: "/api/ai/tts",
-      ...params,
-    })
-  );
+  logAiRouteTelemetry("/api/ai/tts", params);
 }
 
 function extractLastAudioBlock(
@@ -111,12 +96,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
   let charCount = 0;
 
-  const clientIp = getClientIp(request);
-  const ipLimit = perIpLimiter.check(clientIp);
-  const globalLimit = globalBurstLimiter.check("__global__");
-
-  if (!ipLimit.allowed || !globalLimit.allowed) {
-    const retryAfter = Math.max(ipLimit.retryAfterSeconds, globalLimit.retryAfterSeconds, 1);
+  const limitCheck = ttsRateLimiter.check(request);
+  if (!limitCheck.allowed) {
     logTtsTelemetry({
       status: 429,
       durationMs: Date.now() - startedAt,
@@ -124,84 +105,31 @@ export async function POST(request: Request): Promise<NextResponse> {
       bytes: 0,
       rateLimited: true,
     });
-    return NextResponse.json(
-      {
-        error:
-          "Batas penggunaan layanan suara AI sementara tercapai. Coba lagi beberapa saat lagi.",
-      },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(retryAfter),
-        },
-      }
+    return buildRateLimitResponse(
+      "Batas penggunaan layanan suara AI sementara tercapai. Coba lagi beberapa saat lagi.",
+      limitCheck.retryAfterSeconds
     );
   }
 
-  const contentLengthHeader = request.headers.get("content-length");
-  if (contentLengthHeader) {
-    const parsedLength = Number(contentLengthHeader);
-    if (Number.isFinite(parsedLength) && parsedLength > MAX_TTS_BODY_BYTES) {
-      logTtsTelemetry({
-        status: 413,
-        durationMs: Date.now() - startedAt,
-        chars: charCount,
-        bytes: 0,
-        rateLimited: false,
-      });
-      return NextResponse.json(
-        { error: "Ukuran teks suara melebihi batas maksimal 4KB." },
-        { status: 413 }
-      );
-    }
-  }
+  const parsedBody = await parseJsonRequestBody(request, {
+    maxBytes: MAX_TTS_BODY_BYTES,
+    tooLargeError: "Ukuran teks suara melebihi batas maksimal 4KB.",
+    invalidJsonError: "Format JSON permintaan suara tidak valid.",
+    readError: "Gagal membaca body permintaan suara.",
+  });
 
-  let rawBody: string;
-  try {
-    rawBody = await request.text();
-  } catch {
+  if (!parsedBody.ok) {
     logTtsTelemetry({
-      status: 400,
+      status: parsedBody.status,
       durationMs: Date.now() - startedAt,
       chars: charCount,
       bytes: 0,
       rateLimited: false,
     });
-    return NextResponse.json({ error: "Gagal membaca body permintaan suara." }, { status: 400 });
+    return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
   }
 
-  if (Buffer.byteLength(rawBody, "utf8") > MAX_TTS_BODY_BYTES) {
-    logTtsTelemetry({
-      status: 413,
-      durationMs: Date.now() - startedAt,
-      chars: charCount,
-      bytes: 0,
-      rateLimited: false,
-    });
-    return NextResponse.json(
-      { error: "Ukuran teks suara melebihi batas maksimal 4KB." },
-      { status: 413 }
-    );
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawBody);
-  } catch {
-    logTtsTelemetry({
-      status: 400,
-      durationMs: Date.now() - startedAt,
-      chars: charCount,
-      bytes: 0,
-      rateLimited: false,
-    });
-    return NextResponse.json(
-      { error: "Format JSON permintaan suara tidak valid." },
-      { status: 400 }
-    );
-  }
-
-  const validation = ttsRequestSchema.safeParse(parsedJson);
+  const validation = ttsRequestSchema.safeParse(parsedBody.data);
   if (!validation.success) {
     const firstIssue = validation.error.issues[0]?.message ?? "Permintaan suara tidak valid.";
     logTtsTelemetry({
@@ -238,54 +166,16 @@ export async function POST(request: Request): Promise<NextResponse> {
   const modelName = process.env.AI_TTS_MODEL_NAME?.trim() || DEFAULT_TTS_MODEL;
   const voiceName = process.env.AI_TTS_VOICE?.trim() || DEFAULT_TTS_VOICE;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TTS_TIMEOUT_MS);
-  const onClientAbort = () => controller.abort();
-  request.signal.addEventListener("abort", onClientAbort, { once: true });
-
   try {
-    const upstreamResponse = await fetch(GEMINI_INTERACTIONS_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": serverKey,
-        "Api-Revision": "2026-05-20",
-      },
-      body: JSON.stringify({
-        model: modelName,
-        store: false,
-        input: [
-          {
-            type: "user_input",
-            content: [
-              {
-                type: "text",
-                text,
-                annotations: [
-                  {
-                    type: "speech_metadata",
-                    style: CONSULTANT_TTS_STYLE,
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        response_format: {
-          type: "audio",
-        },
-        generation_config: {
-          speech_config: [{ voice: voiceName }],
-        },
-      }),
-      signal: controller.signal,
-    });
-
-    if (!upstreamResponse.ok) {
-      throw new UpstreamHttpError(upstreamResponse.status);
-    }
-
-    const payload = (await upstreamResponse.json()) as GeminiInteractionResponse;
+    const payload = (await callGeminiInteractionsTts({
+      apiKey: serverKey,
+      modelName,
+      voiceName,
+      style: CONSULTANT_TTS_STYLE,
+      text,
+      timeoutMs: GEMINI_TTS_TIMEOUT_MS,
+      signal: request.signal,
+    })) as GeminiInteractionResponse;
     const audioBlock = extractLastAudioBlock(payload);
     if (!audioBlock) {
       throw new Error("Empty Gemini TTS audio output");
@@ -313,33 +203,27 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
     });
   } catch (error) {
-    const isAbort = error instanceof Error && error.name === "AbortError";
-    const upstreamStatus = error instanceof UpstreamHttpError ? error.status : undefined;
-    const isUpstreamQuota = upstreamStatus === 429;
-    const status = isAbort ? 504 : isUpstreamQuota ? 429 : 502;
+    const classified = classifyUpstreamAiError(error);
     logTtsTelemetry({
-      status,
+      status: classified.status,
       durationMs: Date.now() - startedAt,
       chars: charCount,
       bytes: 0,
-      rateLimited: isUpstreamQuota,
-      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
+      rateLimited: classified.isUpstreamQuota,
+      upstreamStatus: classified.upstreamStatus,
     });
     return NextResponse.json(
       {
-        error: isAbort
+        error: classified.isAbort
           ? "Layanan suara AI membutuhkan waktu terlalu lama."
-          : isUpstreamQuota
+          : classified.isUpstreamQuota
             ? "Kuota layanan suara AI sementara tercapai. Percakapan tetap berjalan dalam mode teks."
             : "Layanan suara AI sedang sibuk atau mengalami gangguan sementara.",
       },
       {
-        status,
-        ...(isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
+        status: classified.status,
+        ...(classified.isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
       }
     );
-  } finally {
-    clearTimeout(timer);
-    request.signal.removeEventListener("abort", onClientAbort);
   }
 }
