@@ -12,9 +12,10 @@ import { callGeminiInteractionsTts } from "@/lib/gemini-client";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_TTS_BODY_BYTES = 4 * 1024;
+const MAX_TTS_BODY_BYTES = 8 * 1024;
 const GEMINI_TTS_TIMEOUT_MS = 20_000;
 const DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts";
+const FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 const DEFAULT_TTS_VOICE = "Sulafat";
 const CONSULTANT_TTS_STYLE = "warm, friendly";
 
@@ -30,7 +31,7 @@ const ttsRequestSchema = z.object({
     .string()
     .trim()
     .min(1, "Teks untuk suara tidak boleh kosong.")
-    .max(500, "Teks suara maksimal 500 karakter per bubble."),
+    .max(1500, "Teks suara maksimal 1500 karakter per giliran."),
 });
 
 interface InteractionContentBlock {
@@ -113,7 +114,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const parsedBody = await parseJsonRequestBody(request, {
     maxBytes: MAX_TTS_BODY_BYTES,
-    tooLargeError: "Ukuran teks suara melebihi batas maksimal 4KB.",
+    tooLargeError: "Ukuran teks suara melebihi batas maksimal 8KB.",
     invalidJsonError: "Format JSON permintaan suara tidak valid.",
     readError: "Gagal membaca body permintaan suara.",
   });
@@ -163,19 +164,40 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const modelName = process.env.AI_TTS_MODEL_NAME?.trim() || DEFAULT_TTS_MODEL;
+  const customModel = process.env.AI_TTS_MODEL_NAME?.trim() || "";
+  const primaryModelName = customModel || DEFAULT_TTS_MODEL;
   const voiceName = process.env.AI_TTS_VOICE?.trim() || DEFAULT_TTS_VOICE;
 
-  try {
-    const payload = (await callGeminiInteractionsTts({
+  const synthesizeWithModel = async (targetModel: string): Promise<GeminiInteractionResponse> => {
+    return (await callGeminiInteractionsTts({
       apiKey: serverKey,
-      modelName,
+      modelName: targetModel,
       voiceName,
       style: CONSULTANT_TTS_STYLE,
       text,
       timeoutMs: GEMINI_TTS_TIMEOUT_MS,
       signal: request.signal,
     })) as GeminiInteractionResponse;
+  };
+
+  try {
+    let payload: GeminiInteractionResponse;
+    try {
+      payload = await synthesizeWithModel(primaryModelName);
+    } catch (primaryError) {
+      const primaryClassified = classifyUpstreamAiError(primaryError);
+      // When the flagship TTS model hits upstream 429 RPM/quota limits (and the caller did not pin
+      // a custom model), transparently retry once on Gemini's high-throughput voice-agent TTS model.
+      const canFallbackToLite =
+        !customModel &&
+        primaryClassified.isUpstreamQuota &&
+        primaryModelName !== FALLBACK_TTS_MODEL &&
+        !request.signal.aborted;
+      if (!canFallbackToLite) {
+        throw primaryError;
+      }
+      payload = await synthesizeWithModel(FALLBACK_TTS_MODEL);
+    }
     const audioBlock = extractLastAudioBlock(payload);
     if (!audioBlock) {
       throw new Error("Empty Gemini TTS audio output");
@@ -222,7 +244,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
       {
         status: classified.status,
-        ...(classified.isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
+        ...(classified.isUpstreamQuota ? { headers: { "Retry-After": "30" } } : {}),
       }
     );
   }

@@ -48,7 +48,6 @@ import { useCvStore } from "@/store/cv-store";
 import { readTtsMutedSnapshot, useInterviewTts } from "./use-interview-tts";
 
 const INTERVIEW_SESSION_STORAGE_KEY = "aksara-cv:interview-session-v1";
-const NATURAL_PREFETCH_BREATH_MS = 150;
 
 interface BrowserSpeechRecognitionAlternative {
   readonly transcript: string;
@@ -322,6 +321,8 @@ export function AiInterviewStudio() {
   );
   const [loadingMode, setLoadingMode] = useState<"turn" | "finalize" | null>(null);
   const [revealState, setRevealState] = useState<BubbleRevealState | null>(null);
+  const [autoplayBlockedTurn, setAutoplayBlockedTurn] = useState<number | null>(null);
+  const [replayingTurn, setReplayingTurn] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastFailedAction, setLastFailedAction] = useState<RetryAction | null>(null);
   const [hydrationFallbackReady, setHydrationFallbackReady] = useState(false);
@@ -338,6 +339,7 @@ export function AiInterviewStudio() {
     isMuted,
     isSpeaking,
     isQuotaLimited,
+    isQuotaCooldownActive,
     toggleMute,
     resetQuotaCooldown,
     beginSequence,
@@ -345,6 +347,7 @@ export function AiInterviewStudio() {
     isGenerationCurrent,
     fetchBubbleAudio,
     playAudioUrl,
+    playPreservedAudio,
   } = useInterviewTts();
 
   const startedOnceRef = useRef(false);
@@ -456,27 +459,32 @@ export function AiInterviewStudio() {
   }, [revealState, session.messages]);
 
   /**
-   * Synchronizes multi-bubble reveal with Parallel Prefetch Gemini 3.8 Flash TTS when unmuted
-   * (starts all bubble fetches concurrently at t=0 so Bubble 1 plays immediately while Bubble 2-3
-   * finish in the background for near-zero transition gap), or bypasses TTS completely (0 calls)
-   * when muted.
+   * Synchronizes multi-bubble reveal with a single unified Gemini 3.8 Flash TTS request per turn
+   * (eliminating concurrent 429 RPM bursts, cutting TTS quota usage by ~60–67%, and preserving
+   * smooth natural prosody), or bypasses TTS completely (0 calls) when muted or cooling down.
    */
   const orchestrateBubbleReveal = useCallback(
     async (messageIndex: number, bubbles: string[]) => {
       if (bubbles.length === 0) return;
+      setAutoplayBlockedTurn(null);
+      setReplayingTurn(null);
 
-      // Hard-disconnect token-saving path (when muted) or active session 429 quota cooldown
-      if (readTtsMutedSnapshot() || isQuotaLimited) {
-        if (bubbles.length > 1 && !prefersReducedMotion()) {
-          setRevealState({
-            messageIndex,
-            visibleCount: 1,
-            mode: "text",
-            isWaitingNextBubble: true,
-          });
-        } else {
+      const revealByTextPacing = (initialVisible: number) => {
+        if (initialVisible >= bubbles.length || prefersReducedMotion()) {
           setRevealState(null);
+          return;
         }
+        setRevealState({
+          messageIndex,
+          visibleCount: initialVisible,
+          mode: "text",
+          isWaitingNextBubble: true,
+        });
+      };
+
+      // Hard-disconnect token-saving path (when muted) or temporary timed 429 cooldown
+      if (readTtsMutedSnapshot() || isQuotaCooldownActive()) {
+        revealByTextPacing(1);
         return;
       }
 
@@ -488,112 +496,135 @@ export function AiInterviewStudio() {
         isWaitingNextBubble: true,
       });
 
-      // Kick off all bubble TTS syntheses in parallel at t=0 sharing the sequence AbortController
-      const settled = bubbles.map(() => false);
-      const audioPromises = bubbles.map((bubbleText, idx) =>
-        fetchBubbleAudio(bubbleText, generation).then((res) => {
-          settled[idx] = true;
-          return res;
-        })
-      );
+      const spokenTurnText = bubbles.join("\n\n").slice(0, 1500);
+      const audioResult = await fetchBubbleAudio(spokenTurnText, generation);
+      if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+        return;
+      }
 
-      const fallbackRemainingToText = (revealedCount: number) => {
-        // Abort any remaining parallel prefetches and revoke unused blob URLs before falling back
-        stopPlayback();
-        if (revealedCount >= bubbles.length || prefersReducedMotion() || readTtsMutedSnapshot()) {
-          setRevealState(null);
-          return;
+      if (audioResult.status !== "ok") {
+        if (audioResult.status === "error" || audioResult.status === "rate_limited") {
+          // Graceful degradation: never block text chat if TTS fails or hits temporary quota
+          revealByTextPacing(1);
         }
+        return;
+      }
+
+      // Compute proportional character-length reveal thresholds across bubbles
+      const bubbleWeights = bubbles.map((b) => Math.max(1, b.length));
+      const totalWeight = bubbleWeights.reduce((acc, w) => acc + w, 0);
+      const thresholds: number[] = [];
+      let cumulative = 0;
+      for (const weight of bubbleWeights) {
+        thresholds.push(cumulative / totalWeight);
+        cumulative += weight;
+      }
+
+      const singleOrReduced = bubbles.length === 1 || prefersReducedMotion();
+      if (singleOrReduced) {
+        setRevealState(null);
+      } else {
         setRevealState({
           messageIndex,
-          visibleCount: revealedCount,
-          mode: "text",
-          isWaitingNextBubble: true,
-        });
-      };
-
-      for (let i = 0; i < bubbles.length; i++) {
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          return;
-        }
-
-        if (i > 0 && settled[i]) {
-          // Bubble audio is already prefetched: brief natural conversational breath, zero dead wait
-          if (!prefersReducedMotion()) {
-            await new Promise<void>((resolve) =>
-              window.setTimeout(resolve, NATURAL_PREFETCH_BREATH_MS)
-            );
-          }
-          if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-            return;
-          }
-        } else {
-          // Show typing dots only while awaiting synthesis of bubble i
-          setRevealState({
-            messageIndex,
-            visibleCount: i,
-            mode: "tts",
-            isWaitingNextBubble: true,
-          });
-        }
-
-        const audioResult = await audioPromises[i]!;
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          return;
-        }
-
-        const isLastBubble = i === bubbles.length - 1;
-
-        if (audioResult.status !== "ok") {
-          if (audioResult.status === "error" || audioResult.status === "rate_limited") {
-            // Graceful degradation: never block text chat if TTS fails or hits daily quota
-            fallbackRemainingToText(i + 1);
-          }
-          return;
-        }
-
-        if (isLastBubble) {
-          // Reveal final bubble immediately and unlock/focus composer while final audio speaks
-          setRevealState(null);
-          void playAudioUrl(audioResult.url, generation);
-          return;
-        }
-
-        // Reveal bubble i simultaneously as its audio starts playing (hide typing dots during speech)
-        setRevealState({
-          messageIndex,
-          visibleCount: i + 1,
+          visibleCount: 1,
           mode: "tts",
           isWaitingNextBubble: false,
         });
-
-        const playOutcome = await playAudioUrl(audioResult.url, generation);
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          return;
-        }
-
-        if (playOutcome === "stopped") {
-          return;
-        }
-
-        if (playOutcome === "autoplay_blocked" || playOutcome === "error") {
-          // Stop any in-flight remaining prefetches & fall back smoothly to text pacing
-          fallbackRemainingToText(i + 1);
-          return;
-        }
       }
 
-      if (isGenerationCurrent(generation)) {
-        setRevealState(null);
+      let highestRevealed = singleOrReduced ? bubbles.length : 1;
+
+      const playOutcome = await playAudioUrl(audioResult.url, generation, {
+        preserveOnAutoplayBlocked: true,
+        onProgress: (currentTimeSec, durationSec) => {
+          if (singleOrReduced || !isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+            return;
+          }
+          const progress = Math.min(1, Math.max(0, currentTimeSec / durationSec));
+          let nextVisible = highestRevealed;
+          for (let idx = highestRevealed; idx < thresholds.length; idx += 1) {
+            if (progress >= thresholds[idx]! * 0.92) {
+              nextVisible = idx + 1;
+            }
+          }
+          if (nextVisible > highestRevealed) {
+            highestRevealed = nextVisible;
+            if (nextVisible >= bubbles.length) {
+              setRevealState(null);
+            } else {
+              setRevealState({
+                messageIndex,
+                visibleCount: nextVisible,
+                mode: "tts",
+                isWaitingNextBubble: false,
+              });
+            }
+          }
+        },
+      });
+
+      if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+        return;
+      }
+
+      if (playOutcome === "stopped") {
+        return;
+      }
+
+      if (playOutcome === "autoplay_blocked") {
+        setAutoplayBlockedTurn(messageIndex);
+        revealByTextPacing(Math.max(1, highestRevealed));
+        return;
+      }
+
+      if (playOutcome === "error") {
+        revealByTextPacing(Math.max(1, highestRevealed));
+        return;
+      }
+
+      // Playback ended cleanly — guarantee every bubble is revealed and composer is unlocked
+      setRevealState(null);
+    },
+    [beginSequence, fetchBubbleAudio, isGenerationCurrent, isQuotaCooldownActive, playAudioUrl]
+  );
+
+  const handleReplayTurnAudio = useCallback(
+    async (messageIndex: number, bubbles: string[]) => {
+      if (bubbles.length === 0) return;
+
+      stopDictation(true);
+      resetQuotaCooldown();
+      setReplayingTurn(messageIndex);
+
+      try {
+        if (autoplayBlockedTurn === messageIndex) {
+          setAutoplayBlockedTurn(null);
+          const preservedOutcome = await playPreservedAudio();
+          if (preservedOutcome !== null) {
+            return;
+          }
+        }
+
+        const generation = beginSequence();
+        const spokenTurnText = bubbles.join("\n\n").slice(0, 1500);
+        const audioResult = await fetchBubbleAudio(spokenTurnText, generation);
+        if (!isGenerationCurrent(generation) || audioResult.status !== "ok") {
+          return;
+        }
+        await playAudioUrl(audioResult.url, generation);
+      } finally {
+        setReplayingTurn((current) => (current === messageIndex ? null : current));
       }
     },
     [
+      autoplayBlockedTurn,
       beginSequence,
       fetchBubbleAudio,
       isGenerationCurrent,
-      isQuotaLimited,
       playAudioUrl,
-      stopPlayback,
+      playPreservedAudio,
+      resetQuotaCooldown,
+      stopDictation,
     ]
   );
 
@@ -925,6 +956,7 @@ export function AiInterviewStudio() {
   }, [hydrationReady, orchestrateBubbleReveal, session.messages.length]);
 
   const handleToggleMute = () => {
+    setAutoplayBlockedTurn(null);
     toggleMute(() => {
       setRevealState(null);
     });
@@ -1213,11 +1245,15 @@ export function AiInterviewStudio() {
                 isMuted
                   ? "Suara mati (hemat token) — klik untuk nyalakan"
                   : isQuotaLimited
-                    ? "Kuota suara AI sementara tercapai — lanjut mode teks (klik untuk coba lagi nanti)"
+                    ? "Suara AI sedang jeda sementara (batas kuota) — otomatis aktif kembali dalam ~30 detik"
                     : "Suara aktif — klik untuk matikan"
               }
               className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px] sm:min-w-0 ${
-                !isMuted && isSpeaking ? "text-tertiary" : "text-secondary hover:text-primary"
+                !isMuted && isSpeaking
+                  ? "text-tertiary"
+                  : !isMuted && isQuotaLimited
+                    ? "text-warning"
+                    : "text-secondary hover:text-primary"
               }`}
             >
               {isMuted ? (
@@ -1225,7 +1261,9 @@ export function AiInterviewStudio() {
               ) : (
                 <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">{isMuted ? "Suara mati" : "Suara"}</span>
+              <span className="hidden sm:inline">
+                {isMuted ? "Suara mati" : isQuotaLimited ? "Suara (jeda)" : "Suara"}
+              </span>
             </button>
 
             {hasUserReply || errorMessage ? (
@@ -1331,6 +1369,35 @@ export function AiInterviewStudio() {
                           className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:300ms] motion-reduce:animate-none"
                         />
                       </div>
+                    ) : null}
+
+                    {!isCurrentRevealing &&
+                    !isLoading &&
+                    idx === session.messages.length - 1 &&
+                    (!isMuted || autoplayBlockedTurn === idx) ? (
+                      <button
+                        type="button"
+                        data-testid="interview-replay-audio-button"
+                        disabled={replayingTurn === idx}
+                        onClick={() => void handleReplayTurnAudio(idx, allBubbles)}
+                        aria-label={
+                          autoplayBlockedTurn === idx
+                            ? "Putar suara AI yang diblokir browser"
+                            : "Putar ulang suara pesan AI"
+                        }
+                        className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-tertiary disabled:opacity-50 ${
+                          autoplayBlockedTurn === idx
+                            ? "border border-tertiary/40 bg-tertiary/10 text-tertiary hover:bg-tertiary hover:text-on-tertiary"
+                            : "text-secondary hover:bg-surface hover:text-primary"
+                        }`}
+                      >
+                        {replayingTurn === idx ? (
+                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Volume2 className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        <span>{autoplayBlockedTurn === idx ? "Putar suara" : "Putar ulang"}</span>
+                      </button>
                     ) : null}
                   </div>
                 </div>

@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export const INTERVIEW_TTS_MUTED_STORAGE_KEY = "aksara-cv:interview-tts-muted-v1";
+const DEFAULT_QUOTA_COOLDOWN_SECONDS = 30;
+const MIN_QUOTA_COOLDOWN_SECONDS = 5;
+const MAX_QUOTA_COOLDOWN_SECONDS = 60;
 
 const muteListeners = new Set<() => void>();
 
@@ -72,16 +75,34 @@ function safeRevokeObjectUrl(url: string | null): void {
   }
 }
 
+function parseRetryAfterSeconds(headerValue: string | null): number {
+  if (!headerValue) return DEFAULT_QUOTA_COOLDOWN_SECONDS;
+  const parsed = Number(headerValue.trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_QUOTA_COOLDOWN_SECONDS;
+  return Math.min(
+    MAX_QUOTA_COOLDOWN_SECONDS,
+    Math.max(MIN_QUOTA_COOLDOWN_SECONDS, Math.ceil(parsed))
+  );
+}
+
 export type FetchBubbleAudioResult =
   { status: "ok"; url: string } | { status: "muted" | "aborted" | "rate_limited" | "error" };
 
 export type PlayAudioResult = "ended" | "stopped" | "autoplay_blocked" | "error";
 
+export interface PlayAudioOptions {
+  /** Keeps the synthesized blob URL alive in the pending pool when browser autoplay rejects playback. */
+  preserveOnAutoplayBlocked?: boolean;
+  /** Invoked as playback progresses with valid numeric currentTime and duration in seconds. */
+  onProgress?: (currentTimeSec: number, durationSec: number) => void;
+}
+
 /**
  * Manages Gemini 3.8 Flash TTS audio synthesis and playback for /wawancara.
- * Stays unmuted by default, supports concurrent per-turn prefetching via a shared sequence
- * AbortController, activates a session cooldown when upstream returns HTTP 429 quota limits,
- * and enforces a hard service disconnect when muted (zero /api/ai/tts calls).
+ * Stays unmuted by default, supports single-turn audio synthesis with synchronized progress callbacks,
+ * activates a timed auto-recovering cooldown on HTTP 429 quota limits (respecting `Retry-After`),
+ * preserves audio for 1-click replay when browser autoplay is blocked, and enforces a hard service
+ * disconnect when muted (zero /api/ai/tts calls).
  */
 export function useInterviewTts() {
   const isMuted = useSyncExternalStore(subscribeTtsMuted, readTtsMutedSnapshot, () => false);
@@ -89,36 +110,92 @@ export function useInterviewTts() {
   const [isQuotaLimited, setIsQuotaLimited] = useState(false);
 
   const generationRef = useRef(0);
-  const quotaLimitedRef = useRef(false);
+  const cooldownUntilRef = useRef(0);
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sequenceAbortRef = useRef<AbortController | null>(null);
   const pendingObjectUrlsRef = useRef<Set<string>>(new Set());
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeObjectUrlRef = useRef<string | null>(null);
+  const preservedAutoplayUrlRef = useRef<string | null>(null);
   const resolvePlaybackRef = useRef<((result: PlayAudioResult) => void) | null>(null);
 
-  const cleanupActiveAudio = useCallback((result: PlayAudioResult) => {
-    const audio = activeAudioRef.current;
-    activeAudioRef.current = null;
-    if (audio) {
-      audio.onended = null;
-      audio.onerror = null;
-      try {
-        audio.pause();
-        audio.src = "";
-      } catch {
-        // Ignore audio teardown errors in headless/jsdom environments
-      }
-      setIsSpeaking(false);
+  const clearCooldownTimer = useCallback(() => {
+    if (cooldownTimerRef.current !== null) {
+      clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
     }
-
-    const url = activeObjectUrlRef.current;
-    activeObjectUrlRef.current = null;
-    safeRevokeObjectUrl(url);
-
-    const resolve = resolvePlaybackRef.current;
-    resolvePlaybackRef.current = null;
-    resolve?.(result);
   }, []);
+
+  const resetQuotaCooldown = useCallback(() => {
+    clearCooldownTimer();
+    cooldownUntilRef.current = 0;
+    setIsQuotaLimited(false);
+  }, [clearCooldownTimer]);
+
+  const activateQuotaCooldown = useCallback(
+    (retryAfterSeconds: number) => {
+      clearCooldownTimer();
+      const durationMs = retryAfterSeconds * 1000;
+      cooldownUntilRef.current = Date.now() + durationMs;
+      setIsQuotaLimited(true);
+      cooldownTimerRef.current = setTimeout(() => {
+        cooldownTimerRef.current = null;
+        if (Date.now() >= cooldownUntilRef.current) {
+          cooldownUntilRef.current = 0;
+          setIsQuotaLimited(false);
+        }
+      }, durationMs);
+    },
+    [clearCooldownTimer]
+  );
+
+  const isQuotaCooldownActive = useCallback((): boolean => {
+    if (cooldownUntilRef.current <= 0) return false;
+    if (Date.now() >= cooldownUntilRef.current) {
+      clearCooldownTimer();
+      cooldownUntilRef.current = 0;
+      setIsQuotaLimited(false);
+      return false;
+    }
+    return true;
+  }, [clearCooldownTimer]);
+
+  const cleanupActiveAudio = useCallback(
+    (result: PlayAudioResult, options?: { keepObjectUrl?: boolean }) => {
+      const audio = activeAudioRef.current;
+      activeAudioRef.current = null;
+      if (audio) {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.ontimeupdate = null;
+        try {
+          audio.pause();
+          audio.src = "";
+        } catch {
+          // Ignore audio teardown errors in headless/jsdom environments
+        }
+        setIsSpeaking(false);
+      }
+
+      const url = activeObjectUrlRef.current;
+      activeObjectUrlRef.current = null;
+      if (url) {
+        if (options?.keepObjectUrl) {
+          if (preservedAutoplayUrlRef.current && preservedAutoplayUrlRef.current !== url) {
+            safeRevokeObjectUrl(preservedAutoplayUrlRef.current);
+          }
+          preservedAutoplayUrlRef.current = url;
+        } else {
+          safeRevokeObjectUrl(url);
+        }
+      }
+
+      const resolve = resolvePlaybackRef.current;
+      resolvePlaybackRef.current = null;
+      resolve?.(result);
+    },
+    []
+  );
 
   const stopPlayback = useCallback(() => {
     generationRef.current += 1;
@@ -138,6 +215,11 @@ export function useInterviewTts() {
     }
     pendingObjectUrlsRef.current.clear();
 
+    if (preservedAutoplayUrlRef.current) {
+      safeRevokeObjectUrl(preservedAutoplayUrlRef.current);
+      preservedAutoplayUrlRef.current = null;
+    }
+
     cleanupActiveAudio("stopped");
   }, [cleanupActiveAudio]);
 
@@ -151,11 +233,6 @@ export function useInterviewTts() {
     return generationRef.current === generation;
   }, []);
 
-  const resetQuotaCooldown = useCallback(() => {
-    quotaLimitedRef.current = false;
-    setIsQuotaLimited(false);
-  }, []);
-
   const toggleMute = useCallback(
     (onMuted?: () => void): boolean => {
       const nextMuted = !readTtsMutedSnapshot();
@@ -164,13 +241,12 @@ export function useInterviewTts() {
         stopPlayback();
         onMuted?.();
       } else {
-        // Explicit user unmute clears any earlier session quota cooldown so voice can retry
-        quotaLimitedRef.current = false;
-        setIsQuotaLimited(false);
+        // Explicit user unmute clears any active quota cooldown immediately so voice can retry
+        resetQuotaCooldown();
       }
       return nextMuted;
     },
-    [stopPlayback]
+    [resetQuotaCooldown, stopPlayback]
   );
 
   const fetchBubbleAudio = useCallback(
@@ -179,14 +255,14 @@ export function useInterviewTts() {
       if (!trimmed || readTtsMutedSnapshot()) {
         return { status: "muted" };
       }
-      if (quotaLimitedRef.current) {
+      if (isQuotaCooldownActive()) {
         return { status: "rate_limited" };
       }
       if (generationRef.current !== generation) {
         return { status: "aborted" };
       }
 
-      // Share the sequence AbortController so all concurrent bubble prefetches abort together on Mute
+      // Share the sequence AbortController so in-flight synthesis aborts cleanly on Mute or new turn
       if (!sequenceAbortRef.current) {
         sequenceAbortRef.current = new AbortController();
       }
@@ -207,8 +283,8 @@ export function useInterviewTts() {
           return { status: "aborted" };
         }
         if (response.status === 429) {
-          quotaLimitedRef.current = true;
-          setIsQuotaLimited(true);
+          const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get("Retry-After"));
+          activateQuotaCooldown(retryAfterSeconds);
           return { status: "rate_limited" };
         }
         if (!response.ok) {
@@ -246,12 +322,16 @@ export function useInterviewTts() {
         return { status: "error" };
       }
     },
-    []
+    [activateQuotaCooldown, isQuotaCooldownActive]
   );
 
   const playAudioUrl = useCallback(
-    async (url: string, generation: number): Promise<PlayAudioResult> => {
-      // Transfer ownership from pending prefetch pool to active audio lifecycle
+    async (
+      url: string,
+      generation: number,
+      options?: PlayAudioOptions
+    ): Promise<PlayAudioResult> => {
+      // Transfer ownership from pending pool to active audio lifecycle
       pendingObjectUrlsRef.current.delete(url);
 
       if (readTtsMutedSnapshot() || generationRef.current !== generation) {
@@ -274,6 +354,14 @@ export function useInterviewTts() {
 
         audio.onended = () => cleanupActiveAudio("ended");
         audio.onerror = () => cleanupActiveAudio("error");
+        if (options?.onProgress) {
+          const onProgress = options.onProgress;
+          audio.ontimeupdate = () => {
+            if (Number.isFinite(audio.duration) && audio.duration > 0) {
+              onProgress(audio.currentTime, audio.duration);
+            }
+          };
+        }
 
         setIsSpeaking(true);
 
@@ -281,7 +369,9 @@ export function useInterviewTts() {
         if (playPromise && typeof playPromise.then === "function") {
           playPromise.catch((err: unknown) => {
             const isAutoplayBlocked = err instanceof Error && err.name === "NotAllowedError";
-            cleanupActiveAudio(isAutoplayBlocked ? "autoplay_blocked" : "error");
+            cleanupActiveAudio(isAutoplayBlocked ? "autoplay_blocked" : "error", {
+              keepObjectUrl: Boolean(isAutoplayBlocked && options?.preserveOnAutoplayBlocked),
+            });
           });
         }
       });
@@ -289,17 +379,28 @@ export function useInterviewTts() {
     [cleanupActiveAudio]
   );
 
-  // Stop playback, abort all prefetches, and revoke any unused blob URLs when leaving /wawancara
+  const playPreservedAudio = useCallback(async (): Promise<PlayAudioResult | null> => {
+    const preservedUrl = preservedAutoplayUrlRef.current;
+    if (!preservedUrl) return null;
+    preservedAutoplayUrlRef.current = null;
+    resetQuotaCooldown();
+    const generation = beginSequence();
+    return playAudioUrl(preservedUrl, generation);
+  }, [beginSequence, playAudioUrl, resetQuotaCooldown]);
+
+  // Stop playback, clear timers, abort fetches, and revoke unused blob URLs when leaving /wawancara
   useEffect(() => {
     return () => {
+      clearCooldownTimer();
       stopPlayback();
     };
-  }, [stopPlayback]);
+  }, [clearCooldownTimer, stopPlayback]);
 
   return {
     isMuted,
     isSpeaking,
     isQuotaLimited,
+    isQuotaCooldownActive,
     toggleMute,
     resetQuotaCooldown,
     beginSequence,
@@ -307,5 +408,6 @@ export function useInterviewTts() {
     isGenerationCurrent,
     fetchBubbleAudio,
     playAudioUrl,
+    playPreservedAudio,
   };
 }

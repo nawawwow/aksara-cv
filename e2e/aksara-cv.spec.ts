@@ -537,8 +537,8 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
       timeout: 10_000,
     });
     await expect(page.getByTestId("assistant-bubble")).toHaveCount(2);
-    // Unmuted default: sequential per-bubble TTS called once per bubble (2 calls)
-    expect(ttsRequests).toHaveLength(2);
+    // Unmuted default: unified single-request TTS called once for the whole multi-bubble turn
+    expect(ttsRequests).toHaveLength(1);
 
     const muteBtn = page.getByTestId("interview-tts-mute-button");
     await expect(muteBtn).toHaveAttribute("aria-pressed", "false");
@@ -573,14 +573,14 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     await expect(page.getByRole("button", { name: /^Lanjut topik lain$/i })).toBeVisible();
     await expect(page.getByTestId("interview-stage-indicator")).toContainText("Tahap 6/6");
     await expect(replyBox).toBeFocused();
-    expect(ttsRequests).toHaveLength(2);
+    expect(ttsRequests).toHaveLength(1);
 
     // Finalize and apply to CV (finalize card displays ATS score preview and fires zero TTS requests)
     await page.getByRole("button", { name: /Selesai & Susun CV/i }).click();
     await expect(page.getByRole("heading", { name: /Draf CV Siap Diterapkan/i })).toBeVisible();
     await expect(page.getByTestId("interview-ats-preview")).toBeVisible();
     await expect(page.getByTestId("interview-ats-score-badge")).toContainText("/100");
-    expect(ttsRequests).toHaveLength(2);
+    expect(ttsRequests).toHaveLength(1);
     await page.getByRole("button", { name: /Terapkan ke Lembar CV/i }).click();
 
     await expect(page).toHaveURL(/\/$/);

@@ -210,7 +210,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
       "false"
     );
 
-    // Synchronized TTS reveals Bubble 1 + plays WAV 1, then Bubble 2 + plays WAV 2 and focuses input
+    // Synchronized single-request-per-turn TTS reveals all bubbles and plays 1 unified WAV clip
     await waitFor(
       () => {
         expect(screen.getByText(/Biar lebih akrab, nama lengkap kamu siapa/i)).toBeInTheDocument();
@@ -219,10 +219,9 @@ describe("AiInterviewStudio (/wawancara)", () => {
     );
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
     expect(ttsSpokenTexts).toEqual([
-      "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.",
-      "Biar lebih akrab, nama lengkap kamu siapa?",
+      "Halo! Aku konsultan karier AksaraCV yang siap bantu nyusun CV-mu santai tapi rapi.\n\nBiar lebih akrab, nama lengkap kamu siapa?",
     ]);
-    expect(playedUrls).toHaveLength(2);
+    expect(playedUrls).toHaveLength(1);
     expect(screen.getByTestId("interview-stage-indicator")).toHaveTextContent(
       "Tahap 1/6 · Profil & Target Peran"
     );
@@ -271,7 +270,8 @@ describe("AiInterviewStudio (/wawancara)", () => {
     await waitFor(() => {
       expect(input).toHaveFocus();
     });
-    expect(ttsSpokenTexts).toHaveLength(6);
+    // 3 chat turns -> exactly 3 unified TTS requests (1 per turn, zero concurrent burst)
+    expect(ttsSpokenTexts).toHaveLength(3);
 
     // 4. Finalize & view summary card with deterministic ATS Score preview (must NOT invoke /api/ai/tts)
     fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
@@ -281,7 +281,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
       ).toBeInTheDocument();
     });
     expect(input).not.toHaveFocus();
-    expect(ttsSpokenTexts).toHaveLength(6);
+    expect(ttsSpokenTexts).toHaveLength(3);
     expect(screen.getByTestId("interview-ats-preview")).toBeInTheDocument();
     expect(screen.getByTestId("interview-ats-score-badge")).toHaveTextContent(
       /^(9[0-9]|100)\/100$/
@@ -364,24 +364,24 @@ describe("AiInterviewStudio (/wawancara)", () => {
 
     render(<AiInterviewStudio />);
 
-    // Parallel prefetch fires TTS for BOTH Turn 1 bubbles concurrently at t=0
+    // Single-request-per-turn TTS fires 1 fetch for Turn 1
     await waitFor(() => {
-      expect(ttsCalls).toBe(2);
+      expect(ttsCalls).toBe(1);
     });
     expect(screen.getByTestId("ai-typing-indicator")).toBeInTheDocument();
     expect(screen.queryAllByTestId("assistant-bubble")).toHaveLength(0);
 
-    // Click Mute mid-turn: immediately aborts ALL parallel in-flight fetches, persists mute, reveals ALL bubbles
+    // Click Mute mid-turn: immediately aborts in-flight fetch, persists mute, reveals ALL bubbles
     const muteBtn = screen.getByTestId("interview-tts-mute-button");
     fireEvent.click(muteBtn);
 
-    expect(inFlightSignals).toHaveLength(2);
+    expect(inFlightSignals).toHaveLength(1);
     expect(inFlightSignals.every((s) => s.aborted)).toBe(true);
     expect(muteBtn).toHaveAttribute("aria-pressed", "true");
     expect(window.localStorage.getItem(INTERVIEW_TTS_MUTED_STORAGE_KEY)).toBe("true");
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
     expect(screen.getByText("Nama panggilan kamu siapa?")).toBeInTheDocument();
-    expect(ttsCalls).toBe(2);
+    expect(ttsCalls).toBe(1);
 
     // Send Turn 2 while muted: text reveals cleanly with ZERO new /api/ai/tts requests
     const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
@@ -394,12 +394,12 @@ describe("AiInterviewStudio (/wawancara)", () => {
       },
       { timeout: 3000 }
     );
-    expect(ttsCalls).toBe(2);
+    expect(ttsCalls).toBe(1);
 
     // Unmuting does not replay old bubbles
     fireEvent.click(muteBtn);
     expect(muteBtn).toHaveAttribute("aria-pressed", "false");
-    expect(ttsCalls).toBe(2);
+    expect(ttsCalls).toBe(1);
   });
 
   it("persists multi-bubble conversation in sessionStorage across remount and shows honest Retry error when API returns 503", async () => {
@@ -458,7 +458,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
     });
     expect(ttsCalls).toBe(0);
 
-    // Retry succeeds cleanly and reveals both bubbles via synchronized TTS
+    // Retry succeeds cleanly and reveals both bubbles via 1 unified TTS request
     fireEvent.click(screen.getByRole("button", { name: /Coba Lagi/i }));
     await waitFor(
       () => {
@@ -468,7 +468,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
       },
       { timeout: 3000 }
     );
-    expect(ttsCalls).toBe(2);
+    expect(ttsCalls).toBe(1);
 
     // Remount restores all bubbles immediately without re-calling /api/ai/interview or /api/ai/tts
     unmount();
@@ -478,7 +478,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
       screen.getByText(/Bagian mana dari CV kamu yang ingin kita lengkapi/i)
     ).toBeInTheDocument();
     expect(interviewCalls).toBe(2);
-    expect(ttsCalls).toBe(2);
+    expect(ttsCalls).toBe(1);
   });
 
   it("completes initial auto-start cleanly under React StrictMode double-mount when store is already hydrated", async () => {
@@ -680,5 +680,84 @@ describe("AiInterviewStudio (/wawancara)", () => {
     } finally {
       delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
     }
+  });
+
+  it("recovers cleanly from browser autoplay block via 1-click Putar suara button with zero extra /api/ai/tts fetches", async () => {
+    const createUrlMock = vi.fn().mockReturnValue("blob:blocked-turn-1");
+    const revokeUrlMock = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: createUrlMock,
+      revokeObjectURL: revokeUrlMock,
+    });
+
+    let playCount = 0;
+    const playedSrcs: string[] = [];
+    class AutoplayBlockedOnceAudio {
+      src = "";
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      ontimeupdate: (() => void) | null = null;
+      constructor(src: string) {
+        this.src = src;
+      }
+      play = vi.fn(() => {
+        playCount += 1;
+        playedSrcs.push(this.src);
+        if (playCount === 1) {
+          const err = new Error("User gesture required");
+          err.name = "NotAllowedError";
+          return Promise.reject(err);
+        }
+        setTimeout(() => this.onended?.(), 5);
+        return Promise.resolve();
+      });
+      pause = vi.fn();
+    }
+    vi.stubGlobal("Audio", AutoplayBlockedOnceAudio);
+
+    let ttsCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "/api/ai/tts") {
+          ttsCalls += 1;
+          return makeMockWavResponse();
+        }
+        return new Response(
+          JSON.stringify({
+            bubbles: ["Halo! Siap kita susun CV kamu bareng-bareng?"],
+            reply: "Halo! Siap kita susun CV kamu bareng-bareng?",
+            intent: "rapport",
+            stage: "profile",
+            stageIndex: 1,
+            stageLabel: "Profil & Target Peran",
+            topicKey: "profile:intro",
+            readyToFinalize: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      })
+    );
+
+    render(<AiInterviewStudio />);
+
+    const replayBtn = await screen.findByTestId(
+      "interview-replay-audio-button",
+      {},
+      { timeout: 3000 }
+    );
+    expect(replayBtn).toHaveTextContent("Putar suara");
+    expect(ttsCalls).toBe(1);
+    expect(revokeUrlMock).not.toHaveBeenCalledWith("blob:blocked-turn-1");
+
+    // Clicking "Putar suara" replays the preserved blob URL with 0 extra TTS calls
+    fireEvent.click(replayBtn);
+    await waitFor(() => {
+      expect(playCount).toBe(2);
+    });
+    expect(ttsCalls).toBe(1);
+    expect(playedSrcs).toEqual(["blob:blocked-turn-1", "blob:blocked-turn-1"]);
   });
 });

@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **AI Interview Voice Reliability, Single-Call TTS & Autoplay Recovery (`POST /api/ai/tts`, `useInterviewTts`, `AiInterviewStudio`, `next.config.ts`):** Eliminated concurrent per-bubble `/api/ai/tts` bursts that triggered immediate Gemini `429` rate limits by unifying voice synthesis to 1 single request per assistant turn (cutting TTS RPM usage by ~60–67% with smooth character-proportional bubble reveal), added automatic server-side fallback to `gemini-3.8-flash-lite-tts` when `gemini-3.8-flash-tts` hits upstream `429`, replaced the permanent session quota lock with a timed auto-recovering cooldown honoring `Retry-After` (with a clear `"Suara (jeda)"` header cue), preserved audio for 1-click `"Putar suara"` / `"Putar ulang"` replay when browser autoplay blocks playback, and updated `Permissions-Policy` to `microphone=(self)` for `/wawancara` speech dictation.
 - **Vector PDF Non-Latin Unicode Glyph Preservation (`src/lib/pdf-text.ts`, `src/lib/pdf-builder.ts`):** Added `normalizePdfText` transliteration before PDF measurement and rendering (`↔` -> `/`, `→` -> `->`, `←` -> `<-`, `≥` -> `>=`, `≤` -> `<=`, `★` -> `*`, smart punctuation) so symbols outside `source-serif-4-latin-*.woff` are never silently dropped during PDF export (e.g., `"EN↔ID"` renders cleanly as `"EN/ID"` instead of `"ENID"`).
 
 ## [1.9.0] - 2026-12-02

@@ -192,38 +192,113 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     await expect(p3).resolves.toEqual({ status: "muted" });
   });
 
-  it("activates session cooldown on HTTP 429 so subsequent turns skip /api/ai/tts until reset or explicit unmute", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ error: "Kuota tercapai" }), { status: 429 })
+  it("activates a timed auto-recovering cooldown on HTTP 429 and preserves audio on autoplay_blocked for instant replay", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: "Kuota tercapai" }), {
+            status: 429,
+            headers: { "Retry-After": "5" },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(new Uint8Array([82, 73, 70, 70]), {
+            status: 200,
+            headers: { "Content-Type": "audio/wav" },
+          })
+        );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const createUrlMock = vi.fn().mockReturnValue("blob:autoplay-1");
+      const revokeUrlMock = vi.fn();
+      vi.stubGlobal("URL", {
+        ...URL,
+        createObjectURL: createUrlMock,
+        revokeObjectURL: revokeUrlMock,
+      });
+
+      let playAttempt = 0;
+      let lastAudio: { onended: (() => void) | null } | null = null;
+      class MockAudio {
+        src = "";
+        onended: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        ontimeupdate: (() => void) | null = null;
+        constructor(src: string) {
+          this.src = src;
+          // eslint-disable-next-line @typescript-eslint/no-this-alias
+          lastAudio = this;
+        }
+        play = vi.fn(() => {
+          playAttempt += 1;
+          if (playAttempt === 1) {
+            const err = new Error("Autoplay blocked");
+            err.name = "NotAllowedError";
+            return Promise.reject(err);
+          }
+          return Promise.resolve();
+        });
+        pause = vi.fn();
+      }
+      vi.stubGlobal("Audio", MockAudio);
+
+      const { result } = renderHook(() => useInterviewTts());
+      expect(result.current.isMuted).toBe(false);
+      expect(result.current.isQuotaLimited).toBe(false);
+
+      const gen1 = result.current.beginSequence();
+      let res1: unknown;
+      await act(async () => {
+        res1 = await result.current.fetchBubbleAudio("Bubble pertama", gen1);
+      });
+      expect(res1).toEqual({ status: "rate_limited" });
+      expect(result.current.isQuotaLimited).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Inside 5s cooldown window, skips /api/ai/tts without extra requests
+      const gen2 = result.current.beginSequence();
+      const res2 = await result.current.fetchBubbleAudio("Bubble kedua", gen2);
+      expect(res2).toEqual({ status: "rate_limited" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Once Retry-After window elapses, cooldown clears automatically!
+      act(() => {
+        vi.advanceTimersByTime(5_100);
+      });
+      expect(result.current.isQuotaLimited).toBe(false);
+
+      const gen3 = result.current.beginSequence();
+      const res3 = await result.current.fetchBubbleAudio("Bubble ketiga", gen3);
+      expect(res3).toEqual({ status: "ok", url: "blob:autoplay-1" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Autoplay blocked preserves blob URL instead of revoking it
+      if (res3.status !== "ok") throw new Error("Expected ok audio");
+      const firstOutcome = await act(async () =>
+        result.current.playAudioUrl(res3.url, gen3, { preserveOnAutoplayBlocked: true })
       );
-    vi.stubGlobal("fetch", fetchMock);
+      expect(firstOutcome).toBe("autoplay_blocked");
+      expect(revokeUrlMock).not.toHaveBeenCalledWith("blob:autoplay-1");
 
-    const { result } = renderHook(() => useInterviewTts());
-    expect(result.current.isMuted).toBe(false);
-    expect(result.current.isQuotaLimited).toBe(false);
-
-    const gen1 = result.current.beginSequence();
-    let res1: unknown;
-    await act(async () => {
-      res1 = await result.current.fetchBubbleAudio("Bubble pertama", gen1);
-    });
-    expect(res1).toEqual({ status: "rate_limited" });
-    expect(result.current.isQuotaLimited).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    // Subsequent turn must skip /api/ai/tts completely (0 extra fetches) while keeping mute preference unmuted
-    const gen2 = result.current.beginSequence();
-    const res2 = await result.current.fetchBubbleAudio("Bubble kedua", gen2);
-    expect(res2).toEqual({ status: "rate_limited" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.current.isMuted).toBe(false);
-
-    // Explicitly resetting quota cooldown allows voice requests again
-    act(() => {
-      result.current.resetQuotaCooldown();
-    });
-    expect(result.current.isQuotaLimited).toBe(false);
+      // Replaying preserved audio plays immediately with 0 extra fetches and revokes on end
+      let replayOutcome: string | null = null;
+      let replayPromise!: Promise<void>;
+      act(() => {
+        replayPromise = result.current.playPreservedAudio().then((r) => {
+          replayOutcome = r;
+        });
+      });
+      act(() => {
+        lastAudio?.onended?.();
+      });
+      await replayPromise;
+      expect(replayOutcome).toBe("ended");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(revokeUrlMock).toHaveBeenCalledWith("blob:autoplay-1");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
