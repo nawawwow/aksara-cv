@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Cross-Language CV Translation (`EN ↔ ID` via `TranslateCvDialog`, `POST /api/ai/translate`, `src/lib/ai-translate.ts`):** Added whole-document ATS-aware AI translation between English and Bahasa Indonesia triggered contextually from the `EN | ID` switcher on populated CVs (with an instant offline _Ubah Judul Seksi Saja_ alternative, while blank sheets switch immediately in 0 ms) and explicitly from the desktop `File` menu and `MobileNavDrawer` (also normalizing mixed-language CVs). Powered by structured Gemini JSON (`gemini-4-hydrogen`, `thinkingLevel: "LOW"`, `maxDuration = 60`, per-IP rate limiting, upstream `429` propagation, `AbortController` cancellation, zero fake local fallback) with verified ATS active verb injection from `ats-scorer.ts`, ID-locked deterministic merging preserving verbatim metrics, GPA, contact channels, company/institution names, and tech stacks, direct A4 canvas application, and a bottom-center success toast featuring a 1-step `Urungkan` Undo button (`Ctrl+Z`).
+
 ### Changed
 
 - **Default CV Document Locale Set to English (`DEFAULT_CV_LOCALE`, `createEmptyCvDraft`, `useCvStore`, `DocsHeaderBar`, `MobileNavDrawer`):** Changed the default blank Pure Harvard CV sheet locale from `ID` to `EN` (English section headings such as _Professional Summary_, _Work Experience_, _Education_, and English inline placeholders) while keeping all application UI chrome in Bahasa Indonesia, ordered the locale toggle as `EN | ID`, and added a safe `v3 → v4` IndexedDB store migration that upgrades untouched blank sheets to `EN` without modifying `cvLocale` on existing populated user CVs.

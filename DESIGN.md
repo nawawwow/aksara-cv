@@ -188,9 +188,9 @@ Hierarchy relies on **tonal paper layering and `1px` architectural borders** rat
 
 ## Interaction, Accessibility & Feedback Rules
 
-- **Focus Trapping & Scroll Lock**: Every modal and slide-over drawer (`MobileNavDrawer`, `AtsDrawer`, `CvImportModal`, `SamplePreviewModal`, `ExportFilenameDialog`, `ConfirmDialog`, `AiRewriteDrawer`) uses `useDialogA11y` to move initial focus inside, trap `Tab`/`Shift+Tab`, restore focus on close, and lock background body scroll.
-- **Reversibility & Error Prevention**: Destructive and overwrite actions (*Kosongkan Lembar Ini*, replacing a populated sheet via *Muat Contoh* or *Impor Cadangan JSON*) require explicit confirmation via `ConfirmDialog` (`role="alertdialog"`) and remain reversible via Undo (`Ctrl+Z`).
-- **Zero Permanent Banners**: Transient errors appear exclusively in a bottom-center `ErrorToast` (`4s` auto-dismiss, pauses on hover/focus, dismissible via button or `Escape`, positioned `bottom-16` on mobile to clear `ZoomControls`).
+- **Focus Trapping & Scroll Lock**: Every modal and slide-over drawer (`MobileNavDrawer`, `AtsDrawer`, `CvImportModal`, `TranslateCvDialog`, `SamplePreviewModal`, `ExportFilenameDialog`, `ConfirmDialog`, `AiRewriteDrawer`) uses `useDialogA11y` to move initial focus inside, trap `Tab`/`Shift+Tab`, restore focus on close, and lock background body scroll.
+- **Reversibility & Error Prevention**: Destructive and overwrite actions (*Kosongkan Lembar Ini*, replacing a populated sheet via *Muat Contoh* or *Impor Cadangan JSON*) require explicit confirmation via `ConfirmDialog` (`role="alertdialog"`) and remain reversible via Undo (`Ctrl+Z`). Whole-CV AI translations apply directly as a single Undo snapshot accompanied by an inline `Urungkan` toast action.
+- **Zero Permanent Banners**: Transient errors and reversible success confirmations appear exclusively in a bottom-center `ErrorToast` (`4s` error / `6s` actionable success auto-dismiss, pauses on hover/focus, dismissible via button or `Escape`, positioned `bottom-20` on mobile to clear `InterviewFab`).
 
 ## Do's and Don'ts
 

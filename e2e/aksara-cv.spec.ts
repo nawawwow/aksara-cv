@@ -718,4 +718,80 @@ test.describe("AksaraCV Pure Harvard Single-Document Editor E2E", () => {
     expect(hasOverflow).toBe(false);
     expect(consoleErrors).toEqual([]);
   });
+
+  test("translates CV cross-language via smart EN|ID dialog with direct apply and 1-step Undo toast", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+
+    await page.route("**/api/ai/translate", async (route) => {
+      const reqBody = route.request().postDataJSON() as {
+        document: Record<string, unknown>;
+        targetLocale: "id" | "en";
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          targetLocale: reqBody.targetLocale,
+          document: {
+            ...reqBody.document,
+            cvLocale: reqBody.targetLocale,
+            headline: "Insinyur Perangkat Lunak · React & TypeScript",
+            summary:
+              "Insinyur perangkat lunak berpengalaman membangun aplikasi web skala produksi.",
+          },
+        }),
+      });
+    });
+
+    await page.goto("/");
+
+    // Fill minimal CV prose on default English sheet
+    await page.getByLabel("Nama Lengkap").fill("Dimas Pratama");
+    await page
+      .getByLabel("Headline atau Jabatan Target")
+      .fill("Software Engineer · React & TypeScript");
+
+    // Click ID on desktop toolbar or mobile drawer -> triggers smart TranslateCvDialog
+    const desktopIdBtn = page
+      .getByRole("group", { name: "Bahasa Header CV" })
+      .getByRole("button", { name: /^ID$/i });
+    if (await desktopIdBtn.isVisible()) {
+      await desktopIdBtn.click();
+    } else {
+      await page.getByRole("button", { name: /Buka menu editor/i }).click();
+      const drawer = page.getByRole("dialog", { name: /Menu editor mobile/i });
+      await drawer.getByRole("button", { name: /^ID$/i }).click();
+    }
+
+    const dialog = page.getByRole("dialog", { name: /Ubah Bahasa CV ke Bahasa Indonesia/i });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: /Terjemahkan Seluruh CV \(AI\)/i }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(page.getByLabel("Headline atau Jabatan Target")).toHaveValue(
+      "Insinyur Perangkat Lunak · React & TypeScript"
+    );
+    await expect(page.getByRole("region", { name: "Pengalaman Kerja" })).toBeVisible();
+
+    // Success toast inline Urungkan restores English prose & locale in 1 step
+    const statusToast = page.getByRole("status");
+    await expect(statusToast).toContainText(/CV berhasil diterjemahkan ke Bahasa Indonesia/i);
+    await statusToast.getByRole("button", { name: /^Urungkan$/i }).click();
+
+    await expect(page.getByLabel("Headline atau Jabatan Target")).toHaveValue(
+      "Software Engineer · React & TypeScript"
+    );
+    await expect(page.getByRole("region", { name: "Work Experience" })).toBeVisible();
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    expect(hasOverflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+  });
 });

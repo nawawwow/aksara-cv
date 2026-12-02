@@ -57,4 +57,27 @@ describe("ErrorToast", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onDismiss).toHaveBeenCalledTimes(2);
   });
+
+  it("renders success status tone with an inline action button that triggers callback and dismisses", () => {
+    const onDismiss = vi.fn();
+    const onUndo = vi.fn();
+    render(
+      <ErrorToast
+        toast={{
+          id: 4,
+          tone: "success",
+          message: "CV berhasil diterjemahkan ke English.",
+          action: { label: "Urungkan", onClick: onUndo },
+        }}
+        onDismiss={onDismiss}
+      />
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("CV berhasil diterjemahkan ke English.");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Urungkan$/i }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 });
