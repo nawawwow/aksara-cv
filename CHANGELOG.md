@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-02
+
 ### Added
 
 - **A4 Page-Budget Headroom Indicator (`useA4Pagination`, `DocsHeaderBar`, `MobileNavDrawer`):** Surfaced real-time remaining A4 headroom (`remainingHeightPx`, `approxLinesRemaining`, `fillPercent`) via accessible tooltips and an inline `Sisa ~N brs` / `Penuh` readout inside the A4 page capsule (with a tight-margin warning highlight when remaining lines drop to `<= 5` at `>= 80%` fill) without affecting A4 document flow height.
@@ -160,7 +162,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hardened `POST /api/export/docx` with per-IP rate limiting (`30 req/min`), 512 KB payload cap, safe URL scheme sanitization, localized Indonesian Zod error responses, and `try/catch` error isolation.
 - Hardened `POST /api/ai/rewrite` with opt-in gating (`403` when disabled), XML prompt delimiter escaping, 8 KB body limit, and sliding-window IP/global burst rate limiting.
 
-[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/nawawwow/aksara-cv/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/nawawwow/aksara-cv/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/nawawwow/aksara-cv/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/nawawwow/aksara-cv/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/nawawwow/aksara-cv/compare/v1.7.0...v1.7.1
