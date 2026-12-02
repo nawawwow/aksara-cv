@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A4 Page-Budget Headroom Indicator (`useA4Pagination`, `DocsHeaderBar`, `MobileNavDrawer`):** Surfaced real-time remaining A4 headroom (`remainingHeightPx`, `approxLinesRemaining`, `fillPercent`) via accessible tooltips and a subtle `Sisa ~N brs` / `Penuh` caption alongside the A4 page badge (with a tight-margin warning highlight when remaining lines drop to `<= 5` at `>= 80%` fill) without affecting A4 document flow height.
+- **Locale- & Mode-Aware AI Co-Writer (`POST /api/ai/rewrite`, `ai-fallback.ts`, `AiRewriteDrawer`) & Actionable ATS Diagnostics (`AtsTelemetryPanel`, `AtsDrawer`, `CvEditorWorkspace`):** Upgraded opt-in AI Co-Writer (`NEXT_PUBLIC_ENABLE_AI === "true"`) with `cvLocale` (`en` / `id`), `section`, and 4 rewrite modes (`balanced`, `concise_one_line` `<= 115` chars, `star_impact`, `keyword_align`), embedded `buildAtsRubricPromptBlock(cvLocale)`, and aligned `gemini-4-hydrogen` / `429` handling; connected ATS diagnostics gaps directly to AI Co-Writer and `/wawancara` (carrying the active target job description).
+- **AI Interview Target Page Length, Selective Section Review & Progressive Speech-to-Text (`AiInterviewStudio`, `POST /api/ai/interview`, `src/lib/ai-interview.ts`):** Added `1 Hal. A4` / `2 Hal. A4` length targeting reflected in finalization prompts, per-section checkboxes with live ATS score recalculation and `Baru`/`Diperbarui` indicators in Finalize Preview, and a progressive browser `SpeechRecognition` microphone dictation button (`en-US`/`id-ID`, gracefully hidden when unsupported).
+- **Post-Import Actionable ATS Handoff (`CvImportModal`, `CvEditorWorkspace`):** Added top actionable ATS warnings and 1-click post-import transitions (_Terapkan & Cek ATS_ and _Optimalkan di Wawancara AI_) in the import preview while preserving strict factual extraction, `ConfirmDialog` overwrite guards, and 1-step Undo.
+
+### Changed
+
+- **Deterministic ATS Scorer Accuracy (`src/lib/ats-scorer.ts`):** Expanded English and Indonesian verified action verbs, enforced leading action-verb detection (rejecting passive prefixes and mid-sentence false positives), stripped software/product version numbers (`React 19`, `Next.js 16`, `X-Plane 12`, `Win32`, `Zod v4`, `Web3`, `WCAG 2.2`) before impact metric matching, expanded JD filler stopwords, and extracted high-signal 2-word technical bigrams alongside single keywords.
+- **Shared AI Route Guard & Gemini Client Utilities (`src/lib/ai-route-guard.ts`, `src/lib/gemini-client.ts`) & Interview Prompt Efficiency (`POST /api/ai/interview`):** Consolidated rate limiting, body-cap JSON parsing, abort timeouts, upstream `429`/`504`/`502` error classification, PII-free telemetry logging, and generation-aware Gemini config across all 5 `/api/ai/*` routes; moved static Full Career Coach instructions and ATS rubric into `systemInstruction` and compacted older interview turns gracefully on long transcripts.
+- **Fuzzy Entity Deduplication & Page-Aware `EN ↔ ID` Translation (`src/lib/ai-interview.ts`, `src/lib/ai-translate.ts`, `POST /api/ai/translate`, `TranslateCvDialog`):** Normalized punctuation, legal prefixes/suffixes, and subtitles (`"PT Falah"` vs `"PT. Falah..."`, `"AksaraCV"` vs `"AksaraCV — ..."`) to prevent duplicate entries during interview merge, passed `currentPageCount` into translation prompts to preserve 1-page A4 conciseness (~±10% character budget), and normalized non-Latin glyphs safely during translation merge.
+
+### Fixed
+
+- **Vector PDF Non-Latin Unicode Glyph Preservation (`src/lib/pdf-text.ts`, `src/lib/pdf-builder.ts`):** Added `normalizePdfText` transliteration before PDF measurement and rendering (`↔` -> `/`, `→` -> `->`, `←` -> `<-`, `≥` -> `>=`, `≤` -> `<=`, `★` -> `*`, smart punctuation) so symbols outside `source-serif-4-latin-*.woff` are never silently dropped during PDF export (e.g., `"EN↔ID"` renders cleanly as `"EN/ID"` instead of `"ENID"`).
+
 ## [1.9.0] - 2026-12-02
 
 ### Added
