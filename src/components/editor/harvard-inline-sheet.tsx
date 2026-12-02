@@ -21,6 +21,7 @@ import {
   A4_PAGE_MARGIN_Y_PX,
   A4_PAGE_STRIDE_PX,
   useA4Pagination,
+  type A4PageBudget,
 } from "./use-a4-pagination";
 
 interface HarvardPlaceholders {
@@ -402,6 +403,7 @@ export interface HarvardInlineSheetProps {
   onUpdate: (patch: Partial<CvDocument>) => void;
   onRequestAiRewrite: (target: AiRewriteTarget) => void;
   onPageCountChange?: (pageCount: number) => void;
+  onPageBudgetChange?: (budget: A4PageBudget) => void;
 }
 
 /**
@@ -416,6 +418,7 @@ export function HarvardInlineSheet({
   onUpdate,
   onRequestAiRewrite,
   onPageCountChange,
+  onPageBudgetChange,
 }: HarvardInlineSheetProps) {
   const labels = getSectionLabels(doc.cvLocale);
   const ph = PLACEHOLDERS[doc.cvLocale];
@@ -472,7 +475,8 @@ export function HarvardInlineSheet({
   const { pageCount, containerMinHeight } = useA4Pagination(
     flowRef,
     paginationDepsKey,
-    onPageCountChange
+    onPageCountChange,
+    onPageBudgetChange
   );
 
   const updateContact = (patch: Partial<CvDocument["contact"]>) => {

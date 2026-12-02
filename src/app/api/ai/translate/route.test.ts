@@ -214,6 +214,7 @@ describe("POST /api/ai/translate", () => {
       body: JSON.stringify({
         document: englishDraft,
         targetLocale: "id",
+        currentPageCount: 1,
       }),
     });
 
@@ -231,6 +232,9 @@ describe("POST /api/ai/translate", () => {
     };
     const promptText = sentPayload.contents?.[0]?.parts?.[0]?.text ?? "";
     expect(promptText).toContain("<target_locale>id</target_locale>");
+    expect(promptText).toContain("<source_page_count>1</source_page_count>");
+    expect(promptText).toContain("<source_page_fit>fits_1_page_a4</source_page_fit>");
+    expect(promptText).toContain("±10%");
     expect(promptText).toContain("mengoptimalkan");
   });
 

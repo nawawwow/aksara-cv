@@ -14,6 +14,7 @@ export interface TranslateCvDialogProps {
   mode: TranslateDialogMode;
   document: CvDocument;
   initialTargetLocale: CvLocale;
+  currentPageCount?: number;
   onApplyHeaderOnly: (targetLocale: CvLocale) => void;
   onApplyTranslatedDocument: (doc: CvDocument, targetLocale: CvLocale) => void;
   onClose: () => void;
@@ -27,6 +28,7 @@ function TranslateCvDialogContent({
   mode,
   document: cvDoc,
   initialTargetLocale,
+  currentPageCount,
   onApplyHeaderOnly,
   onApplyTranslatedDocument,
   onClose,
@@ -74,6 +76,7 @@ function TranslateCvDialogContent({
         body: JSON.stringify({
           document: cvDoc,
           targetLocale,
+          ...(currentPageCount !== undefined ? { currentPageCount } : {}),
         }),
         signal: controller.signal,
       });
@@ -154,6 +157,12 @@ function TranslateCvDialogContent({
                 ? `Terjemahkan seluruh isi CV ke ${targetName} dengan kata kerja aktif ATS (bisa dibatalkan lewat Ctrl+Z), atau ubah judul seksi saja secara instan.`
                 : "Terjemahkan seluruh isi CV secara konsisten ke bahasa target. Fakta, angka metrik, nama perusahaan, institusi, dan tech stack tetap dipertahankan."}
             </p>
+            {currentPageCount === 1 ? (
+              <p className="mt-1.5 text-[11.5px] font-medium text-tertiary">
+                Mode ringkas 1 Hal. A4 aktif agar hasil terjemahan tetap proporsional dalam 1
+                halaman.
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -311,6 +320,7 @@ export function TranslateCvDialog(props: TranslateCvDialogProps) {
       mode={props.mode}
       document={props.document}
       initialTargetLocale={props.initialTargetLocale}
+      currentPageCount={props.currentPageCount}
       onApplyHeaderOnly={props.onApplyHeaderOnly}
       onApplyTranslatedDocument={props.onApplyTranslatedDocument}
       onClose={props.onClose}

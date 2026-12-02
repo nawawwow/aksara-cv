@@ -23,4 +23,20 @@ describe("buildLocalBulletSuggestions", () => {
     expect(suggestions.length).toBe(2);
     expect(suggestions[0]).toContain("38%");
   });
+
+  it("generates locale-aware English ATS suggestions and honors concise_one_line mode", () => {
+    const english = buildLocalBulletSuggestions({
+      role: "Frontend Engineer",
+      rawText: "Responsible for maintaining checkout pages and improving web performance",
+      targetKeywords: ["Next.js", "TypeScript"],
+      cvLocale: "en",
+      mode: "concise_one_line",
+    });
+
+    expect(english).toHaveLength(2);
+    expect(english[0]).toMatch(/^(Led|Engineered|Streamlined|Optimized)/);
+    expect(english[0]!.length).toBeLessThanOrEqual(115);
+    expect(english[1]!.length).toBeLessThanOrEqual(115);
+    expect(english.join(" ")).not.toMatch(/sebagai|dengan memanfaatkan/i);
+  });
 });

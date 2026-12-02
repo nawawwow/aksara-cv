@@ -47,6 +47,7 @@ import {
 } from "@/lib/export-pdf";
 import { ExportFilenameDialog } from "./export-filename-dialog";
 import { MobileNavDrawer, type EditorZoomControlState } from "./mobile-nav-drawer";
+import { formatPageBudgetTitle, type A4PageBudget } from "./use-a4-pagination";
 import { ZOOM_PRESETS } from "./use-canvas-zoom";
 
 type OpenMenu = "file" | "samples" | "sections" | "zoom" | "export" | null;
@@ -104,6 +105,7 @@ export interface DocsHeaderBarProps {
   document: CvDocument;
   atsScore: number;
   pageCount: number;
+  pageBudget?: A4PageBudget;
   canUndo: boolean;
   canRedo: boolean;
   zoom: EditorZoomControlState;
@@ -131,6 +133,7 @@ export function DocsHeaderBar({
   document: cvDoc,
   atsScore,
   pageCount,
+  pageBudget,
   canUndo,
   canRedo,
   zoom,
@@ -865,18 +868,47 @@ export function DocsHeaderBar({
               </div>
             </div>
 
-            {/* Right side: Live A4 page count & interactive ATS Score trigger */}
+            {/* Right side: Live A4 page count, headroom tooltip & interactive ATS Score trigger */}
             <div className="flex items-center gap-1.5 lg:gap-2">
-              <span
-                data-testid="a4-page-count-badge"
-                className={`hidden rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium lg:inline-flex ${
-                  pageCount > 1
-                    ? "border-warning/40 bg-warning/10 text-warning"
-                    : "border-outline bg-surface text-secondary"
-                }`}
-              >
-                {pageCount} Hal. A4
-              </span>
+              {(() => {
+                const isTightPage =
+                  pageCount === 1 &&
+                  pageBudget !== undefined &&
+                  pageBudget.fillPercent >= 80 &&
+                  pageBudget.approxLinesRemaining <= 5;
+                const badgeTitle = pageBudget
+                  ? formatPageBudgetTitle(pageBudget)
+                  : `${pageCount} Hal. A4`;
+                return (
+                  <span className="hidden items-center gap-1.5 lg:inline-flex">
+                    <span
+                      data-testid="a4-page-count-badge"
+                      title={badgeTitle}
+                      aria-label={badgeTitle}
+                      className={`inline-flex rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium ${
+                        pageCount > 1 || isTightPage
+                          ? "border-warning/40 bg-warning/10 text-warning"
+                          : "border-outline bg-surface text-secondary"
+                      }`}
+                    >
+                      {pageCount} Hal. A4
+                    </span>
+                    {pageBudget && pageBudget.fillPercent > 0 ? (
+                      <span
+                        data-testid="a4-page-headroom"
+                        title={badgeTitle}
+                        className={`tabular-metric hidden font-mono text-[11px] xl:inline ${
+                          isTightPage ? "font-semibold text-warning" : "text-secondary"
+                        }`}
+                      >
+                        {pageBudget.approxLinesRemaining <= 0
+                          ? "Penuh"
+                          : `Sisa ~${pageBudget.approxLinesRemaining} brs`}
+                      </span>
+                    ) : null}
+                  </span>
+                );
+              })()}
 
               <button
                 type="button"
@@ -937,6 +969,7 @@ export function DocsHeaderBar({
         open={mobileMenuOpen}
         document={cvDoc}
         pageCount={pageCount}
+        pageBudget={pageBudget}
         canUndo={canUndo}
         canRedo={canRedo}
         zoom={zoom}

@@ -10,6 +10,7 @@ import {
   type CvDocument,
   type CvLocale,
 } from "./cv-schema";
+import { normalizePdfText } from "./pdf-text";
 
 export const MAX_TRANSLATE_BODY_BYTES = 256 * 1024;
 
@@ -50,6 +51,7 @@ export const translatableCvDocumentSchema = cvDocumentSchema.extend({
 export const translateCvRequestSchema = z.object({
   document: z.preprocess((raw) => normalizeLegacyCvInput(raw), translatableCvDocumentSchema),
   targetLocale: cvLocaleSchema,
+  currentPageCount: z.number().int().min(1).max(10).optional(),
 });
 
 export const translatedExperienceSchema = z.object({
@@ -200,12 +202,14 @@ export function extractTranslatablePayload(doc: CvDocument): TranslatableCvSourc
 function preferTranslated(original: string, candidate: string | undefined, maxLen: number): string {
   const origTrimmed = original.trim();
   if (!origTrimmed) return original;
-  const cleaned = (candidate ?? "").trim().slice(0, maxLen);
+  const cleaned = normalizePdfText(candidate ?? "")
+    .trim()
+    .slice(0, maxLen);
   return cleaned || original;
 }
 
 function cleanBullet(value: string, maxLen: number): string {
-  return value
+  return normalizePdfText(value)
     .replace(/^[\s•●▪◦\-–—*]+/, "")
     .trim()
     .slice(0, maxLen);
@@ -328,7 +332,9 @@ export function mergeTranslatedFieldsIntoCv(
   });
 
   const originalNonEmptySkills = original.skills.filter((s) => s.trim().length > 0);
-  const translatedSkills = translated.skills.map((s) => s.trim().slice(0, 80)).filter(Boolean);
+  const translatedSkills = translated.skills
+    .map((s) => normalizePdfText(s).trim().slice(0, 80))
+    .filter(Boolean);
   const skills =
     originalNonEmptySkills.length === 0
       ? original.skills
@@ -338,7 +344,7 @@ export function mergeTranslatedFieldsIntoCv(
 
   const originalNonEmptyCerts = original.certifications.filter((c) => c.trim().length > 0);
   const translatedCerts = translated.certifications
-    .map((c) => c.trim().slice(0, 160))
+    .map((c) => normalizePdfText(c).trim().slice(0, 160))
     .filter(Boolean);
   const certifications =
     originalNonEmptyCerts.length === 0

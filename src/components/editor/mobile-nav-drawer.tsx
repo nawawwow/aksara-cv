@@ -29,6 +29,7 @@ import {
   type CvLocale,
   type CvSectionKey,
 } from "@/lib/cv-schema";
+import { formatPageBudgetTitle, type A4PageBudget } from "./use-a4-pagination";
 import type { ZoomMode } from "./use-canvas-zoom";
 import { useDialogA11y } from "./use-dialog-a11y";
 
@@ -48,6 +49,7 @@ export interface MobileNavDrawerProps {
   open: boolean;
   document: CvDocument;
   pageCount: number;
+  pageBudget?: A4PageBudget;
   canUndo: boolean;
   canRedo: boolean;
   zoom: EditorZoomControlState;
@@ -74,6 +76,7 @@ export function MobileNavDrawer({
   open,
   document,
   pageCount,
+  pageBudget,
   canUndo,
   canRedo,
   zoom,
@@ -138,15 +141,25 @@ export function MobileNavDrawer({
         <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
           {/* Page Count + Locale */}
           <div className="flex items-center justify-between gap-2 rounded-md border border-outline bg-neutral p-2.5">
-            <span
-              className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
-                pageCount > 1
-                  ? "border-warning/40 bg-warning/10 text-warning"
-                  : "border-outline bg-surface text-secondary"
-              }`}
-            >
-              {pageCount} Hal. A4
-            </span>
+            <div className="flex flex-col gap-0.5">
+              <span
+                title={pageBudget ? formatPageBudgetTitle(pageBudget) : `${pageCount} Hal. A4`}
+                className={`inline-flex w-fit rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
+                  pageCount > 1
+                    ? "border-warning/40 bg-warning/10 text-warning"
+                    : "border-outline bg-surface text-secondary"
+                }`}
+              >
+                {pageCount} Hal. A4
+              </span>
+              {pageBudget && pageBudget.fillPercent > 0 ? (
+                <span className="tabular-metric pl-1 font-mono text-[10.5px] text-secondary">
+                  {pageBudget.approxLinesRemaining <= 0
+                    ? "Halaman terakhir penuh"
+                    : `Sisa ~${pageBudget.approxLinesRemaining} baris`}
+                </span>
+              ) : null}
+            </div>
 
             <div
               role="group"

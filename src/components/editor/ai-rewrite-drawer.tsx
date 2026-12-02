@@ -3,10 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { AlertBanner, AtsBadge, Button, DossierCard, Input } from "@/components/ui";
-import type { AiRewriteTarget } from "./types";
+import type { CvLocale } from "@/lib/cv-schema";
+import type { AiRewriteMode, AiRewriteTarget } from "./types";
 import { useDialogA11y } from "./use-dialog-a11y";
 
 const BYOK_SESSION_KEY = "aksara-cv-byok-key";
+
+const REWRITE_MODE_OPTIONS: Array<{ value: AiRewriteMode; label: string }> = [
+  { value: "balanced", label: "Seimbang" },
+  { value: "concise_one_line", label: "Ringkas 1 Baris" },
+  { value: "star_impact", label: "Dampak STAR" },
+  { value: "keyword_align", label: "Kata Kunci" },
+];
 
 interface RewriteResultState {
   requestKey: string;
@@ -17,17 +25,20 @@ interface RewriteResultState {
 
 export interface AiRewriteDrawerProps {
   target: AiRewriteTarget | null;
+  cvLocale?: CvLocale;
   targetKeywords: string[];
   onApplySuggestion: (target: AiRewriteTarget, suggestion: string) => void;
   onClose: () => void;
 }
 
 /**
- * Interactive AI Co-Writer modal with optional session-only BYOK key and local fallback support.
+ * Interactive locale-aware AI Co-Writer modal with rewrite mode controls,
+ * optional session-only BYOK key, and deterministic local fallback support.
  * Typing into the BYOK input only persists locally and never triggers a network fetch per keystroke.
  */
 export function AiRewriteDrawer({
   target,
+  cvLocale = "id",
   targetKeywords,
   onApplySuggestion,
   onClose,
@@ -38,6 +49,15 @@ export function AiRewriteDrawer({
     return window.sessionStorage.getItem(BYOK_SESSION_KEY) ?? "";
   });
   const byokKeyRef = useRef(byokKey);
+  const targetIdentity = target ? `${target.section}:${target.itemId}:${target.bulletIndex}` : "";
+  const [modeSelection, setModeSelection] = useState<{ targetId: string; mode: AiRewriteMode }>({
+    targetId: "",
+    mode: "balanced",
+  });
+  const mode: AiRewriteMode =
+    modeSelection.targetId === targetIdentity
+      ? modeSelection.mode
+      : (target?.initialMode ?? "balanced");
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [resultState, setResultState] = useState<RewriteResultState>({
     requestKey: "",
@@ -47,7 +67,7 @@ export function AiRewriteDrawer({
   });
 
   const activeKey = target
-    ? `${target.section}:${target.itemId}:${target.bulletIndex}:${target.rawText}:${refreshNonce}`
+    ? `${targetIdentity}:${target.rawText}:${cvLocale}:${mode}:${refreshNonce}`
     : "";
 
   const handleByokChange = (value: string) => {
@@ -71,7 +91,7 @@ export function AiRewriteDrawer({
   useEffect(() => {
     if (!target) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
@@ -83,10 +103,14 @@ export function AiRewriteDrawer({
     fetch("/api/ai/rewrite", {
       method: "POST",
       headers,
+      signal: controller.signal,
       body: JSON.stringify({
         role: target.role,
         rawText: target.rawText,
         targetKeywords: targetKeywords.slice(0, 15),
+        cvLocale,
+        section: target.section,
+        mode,
       }),
     })
       .then(async (response) => {
@@ -96,7 +120,7 @@ export function AiRewriteDrawer({
           error?: string;
         };
 
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
 
         if (!response.ok || !data.suggestions) {
           setResultState({
@@ -116,7 +140,7 @@ export function AiRewriteDrawer({
         });
       })
       .catch(() => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setResultState({
           requestKey: activeKey,
           suggestions: [],
@@ -126,9 +150,9 @@ export function AiRewriteDrawer({
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [target, activeKey, targetKeywords]);
+  }, [target, activeKey, targetKeywords, cvLocale, mode]);
 
   if (!target) return null;
 
@@ -136,12 +160,13 @@ export function AiRewriteDrawer({
   const { suggestions, source, error } = isLoading
     ? { suggestions: [], source: null, error: null }
     : resultState;
+  const localeLabel = cvLocale === "en" ? "English" : "Bahasa Indonesia";
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Asisten Penulisan AI Bahasa Indonesia"
+      aria-label="Asisten Penulisan AI ATS"
       className="no-print fixed inset-0 z-50 flex items-end justify-center bg-primary/40 p-4 sm:items-center"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -153,7 +178,7 @@ export function AiRewriteDrawer({
         className="w-full max-w-xl rounded-lg bg-neutral shadow-xl focus:outline-none"
       >
         <DossierCard
-          title="Asisten AI Bahasa Indonesia"
+          title={`Asisten Penulisan AI (${localeLabel})`}
           description={`Menyempurnakan poin untuk peran: ${target.role}`}
           action={
             <Button variant="ghost" onClick={onClose} aria-label="Tutup asisten AI">
@@ -167,11 +192,33 @@ export function AiRewriteDrawer({
               <span className="font-semibold text-primary">Teks awal:</span> {target.rawText}
             </div>
 
+            <div
+              role="group"
+              aria-label="Gaya penulisan ulang AI"
+              className="flex flex-wrap gap-1.5"
+            >
+              {REWRITE_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={mode === opt.value}
+                  onClick={() => setModeSelection({ targetId: targetIdentity, mode: opt.value })}
+                  className={`min-h-[36px] rounded-full border px-3 text-[12px] font-semibold transition-colors ${
+                    mode === opt.value
+                      ? "border-primary bg-primary text-on-primary"
+                      : "border-outline bg-surface text-secondary hover:border-primary/40 hover:text-primary"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             {error ? <AlertBanner variant="error">{error}</AlertBanner> : null}
 
             {isLoading ? (
               <p className="text-sm font-medium text-secondary">
-                Menyusun variasi kalimat pencapaian ATS...
+                Menyusun variasi kalimat pencapaian ATS ({localeLabel})...
               </p>
             ) : (
               <div className="space-y-3">
@@ -193,9 +240,14 @@ export function AiRewriteDrawer({
                     className="space-y-2 rounded-sm border border-outline bg-surface p-3"
                   >
                     <p className="text-sm leading-relaxed text-primary">{item}</p>
-                    <Button variant="primary" onClick={() => onApplySuggestion(target, item)}>
-                      Terapkan Poin Ini
-                    </Button>
+                    <div className="flex items-center justify-between gap-2">
+                      <Button variant="primary" onClick={() => onApplySuggestion(target, item)}>
+                        Terapkan Poin Ini
+                      </Button>
+                      <span className="tabular-metric font-mono text-[11px] text-secondary">
+                        {item.length} kar.
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>

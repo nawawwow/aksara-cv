@@ -8,10 +8,63 @@ export const A4_PAGE_HEIGHT_PX = 1123;
 export const A4_PAGE_MARGIN_Y_PX = 53;
 export const A4_PAGE_GAP_PX = 28;
 export const A4_PAGE_STRIDE_PX = A4_PAGE_HEIGHT_PX + A4_PAGE_GAP_PX;
+/** Usable vertical content area per A4 sheet (`1123 - 2 * 53 = 1017px`). */
+export const A4_USABLE_HEIGHT_PX = A4_PAGE_HEIGHT_PX - A4_PAGE_MARGIN_Y_PX * 2;
+/** Approximate vertical height of one Pure Harvard body line (`11.5px * 1.45 ≈ 16.7px`). */
+export const A4_ESTIMATED_LINE_HEIGHT_PX = 17;
 
-interface PaginationResult {
+export interface A4PageBudget {
   pageCount: number;
+  /** Remaining usable vertical space on the last A4 page in unscaled CSS pixels. */
+  remainingHeightPx: number;
+  /** Approximate number of body text lines still fitting on the last A4 page. */
+  approxLinesRemaining: number;
+  /** Percentage of the last A4 page currently occupied (0–100). */
+  fillPercent: number;
+}
+
+interface PaginationResult extends A4PageBudget {
   containerMinHeight: number;
+}
+
+/**
+ * Pure helper computing remaining page headroom on the last A4 page from layout coordinates.
+ */
+export function computeA4PageBudget(
+  lastBlockBottomPx: number,
+  lastPageIndex: number
+): A4PageBudget {
+  const safePageIndex = Math.max(0, lastPageIndex);
+  const pageCount = safePageIndex + 1;
+  const pageTop = safePageIndex * A4_PAGE_STRIDE_PX + A4_PAGE_MARGIN_Y_PX;
+  const pageBottom = safePageIndex * A4_PAGE_STRIDE_PX + A4_PAGE_HEIGHT_PX - A4_PAGE_MARGIN_Y_PX;
+  const remainingHeightPx = Math.max(
+    0,
+    Math.min(A4_USABLE_HEIGHT_PX, Math.round(pageBottom - lastBlockBottomPx))
+  );
+  const usedHeightPx = Math.max(
+    0,
+    Math.min(A4_USABLE_HEIGHT_PX, Math.round(lastBlockBottomPx - pageTop))
+  );
+  const approxLinesRemaining = Math.floor(remainingHeightPx / A4_ESTIMATED_LINE_HEIGHT_PX);
+  const fillPercent = Math.round((usedHeightPx / A4_USABLE_HEIGHT_PX) * 100);
+  return {
+    pageCount,
+    remainingHeightPx,
+    approxLinesRemaining,
+    fillPercent,
+  };
+}
+
+/**
+ * Formats an honest Indonesian page-budget tooltip describing current A4 fill and headroom.
+ */
+export function formatPageBudgetTitle(budget: A4PageBudget): string {
+  const { pageCount, approxLinesRemaining, fillPercent } = budget;
+  if (approxLinesRemaining <= 0) {
+    return `${pageCount} Hal. A4 · halaman terakhir penuh (${fillPercent}%), baris baru akan berpindah ke halaman ${pageCount + 1}`;
+  }
+  return `${pageCount} Hal. A4 · halaman ${pageCount} terisi ${fillPercent}% · sisa ~${approxLinesRemaining} baris sebelum halaman ${pageCount + 1}`;
 }
 
 /**
@@ -62,18 +115,28 @@ function readNaturalSignature(flowEl: HTMLElement, blocks: HTMLElement[]): strin
  * Normalizes `getBoundingClientRect()` by the active CSS transform scale so pagination stays
  * 100% invariant across mobile Fit-to-Width and manual zoom levels.
  */
+const DEFAULT_PAGE_BUDGET: A4PageBudget = {
+  pageCount: 1,
+  remainingHeightPx: A4_USABLE_HEIGHT_PX,
+  approxLinesRemaining: Math.floor(A4_USABLE_HEIGHT_PX / A4_ESTIMATED_LINE_HEIGHT_PX),
+  fillPercent: 0,
+};
+
 export function useA4Pagination(
   flowRef: RefObject<HTMLElement | null>,
   depsKey: string,
-  onPageCountChange?: (pageCount: number) => void
+  onPageCountChange?: (pageCount: number) => void,
+  onPageBudgetChange?: (budget: A4PageBudget) => void
 ): PaginationResult {
-  const [pageCount, setPageCount] = useState(1);
+  const [budget, setBudget] = useState<A4PageBudget>(DEFAULT_PAGE_BUDGET);
   const lastSigRef = useRef("");
-  const lastPageCountRef = useRef(1);
+  const lastBudgetRef = useRef<A4PageBudget>(DEFAULT_PAGE_BUDGET);
   const onPageCountChangeRef = useRef(onPageCountChange);
+  const onPageBudgetChangeRef = useRef(onPageBudgetChange);
 
   useLayoutEffect(() => {
     onPageCountChangeRef.current = onPageCountChange;
+    onPageBudgetChangeRef.current = onPageBudgetChange;
   });
 
   useLayoutEffect(() => {
@@ -156,16 +219,28 @@ export function useA4Pagination(
         }
       }
 
-      const nextPageCount = Math.max(1, currentPage + 1);
+      const lastBlock = blocks[blocks.length - 1]!;
+      const lastBlockBottom = toLayoutY(lastBlock.getBoundingClientRect().bottom);
+      const nextBudget = computeA4PageBudget(lastBlockBottom, currentPage);
       lastSigRef.current = readNaturalSignature(flowEl, blocks);
 
-      if (nextPageCount !== lastPageCountRef.current) {
+      const prev = lastBudgetRef.current;
+      const changed =
+        nextBudget.pageCount !== prev.pageCount ||
+        nextBudget.approxLinesRemaining !== prev.approxLinesRemaining ||
+        nextBudget.fillPercent !== prev.fillPercent;
+
+      if (changed) {
         if (syncRafId !== null) window.cancelAnimationFrame(syncRafId);
         syncRafId = window.requestAnimationFrame(() => {
           syncRafId = null;
-          lastPageCountRef.current = nextPageCount;
-          setPageCount(nextPageCount);
-          onPageCountChangeRef.current?.(nextPageCount);
+          const prevPageCount = lastBudgetRef.current.pageCount;
+          lastBudgetRef.current = nextBudget;
+          setBudget(nextBudget);
+          if (nextBudget.pageCount !== prevPageCount) {
+            onPageCountChangeRef.current?.(nextBudget.pageCount);
+          }
+          onPageBudgetChangeRef.current?.(nextBudget);
         });
       }
     };
@@ -204,7 +279,7 @@ export function useA4Pagination(
   }, [flowRef, depsKey]);
 
   return {
-    pageCount,
-    containerMinHeight: getStackedA4Height(pageCount),
+    ...budget,
+    containerMinHeight: getStackedA4Height(budget.pageCount),
   };
 }

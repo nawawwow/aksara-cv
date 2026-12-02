@@ -170,4 +170,51 @@ describe("ai-translate domain helpers", () => {
       expect(parsed.data.document.contact.portfolio).toBe("nadiaputri");
     }
   });
+
+  it("accepts optional currentPageCount and normalizes non-Latin PDF-unsafe glyphs during merge", () => {
+    const sample = structuredClone(SAMPLE_CV_DRAFTS[0]!);
+    const parsed = translateCvRequestSchema.safeParse({
+      document: sample,
+      targetLocale: "id",
+      currentPageCount: 1,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.currentPageCount).toBe(1);
+    }
+
+    const exp0 = sample.experiences[0]!;
+    const merged = mergeTranslatedFieldsIntoCv(
+      sample,
+      {
+        headline: "Engineer EN↔ID · Web → Mobile",
+        contactLocation: "Jakarta",
+        summary: "Membangun layanan API berlatensi ≤16ms dengan reliabilitas ≥99.9%.",
+        experiences: [
+          {
+            id: exp0.id,
+            role: "Frontend Engineer",
+            location: "Jakarta",
+            period: "Jan 2024 – Sekarang",
+            highlights: ["Merancang fitur EN↔ID dan menurunkan latensi ≤16ms untuk ★ produk inti."],
+          },
+        ],
+        projects: [],
+        educations: [],
+        organizations: [],
+        skills: ["EN↔ID Localization"],
+        certifications: ["★ Best Engineer"],
+      },
+      "id"
+    );
+
+    expect(merged.headline).toBe("Engineer EN/ID · Web -> Mobile");
+    expect(merged.summary).toContain("<=16ms");
+    expect(merged.summary).toContain(">=99.9%");
+    expect(merged.experiences[0]?.highlights[0]).toContain("EN/ID");
+    expect(merged.experiences[0]?.highlights[0]).toContain("<=16ms");
+    expect(merged.experiences[0]?.highlights[0]).toContain("* produk inti");
+    expect(merged.skills).toEqual(["EN/ID Localization"]);
+    expect(merged.certifications).toEqual(["* Best Engineer"]);
+  });
 });
