@@ -1,10 +1,14 @@
 import { StrictMode } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "@/lib/cv-fixtures";
 import { useCvStore } from "@/store/cv-store";
 import { AiInterviewStudio, clearInterviewSession } from "./ai-interview-studio";
-import { INTERVIEW_TTS_MUTED_STORAGE_KEY, resetTtsMutedPreference } from "./use-interview-tts";
+import {
+  INTERVIEW_TTS_MUTED_STORAGE_KEY,
+  resetTtsMutedPreference,
+  writeTtsMutedPreference,
+} from "./use-interview-tts";
 
 const pushMock = vi.fn();
 
@@ -94,7 +98,8 @@ describe("AiInterviewStudio (/wawancara)", () => {
     vi.restoreAllMocks();
   });
 
-  it("conducts multi-bubble step-by-step chat with synchronized per-bubble TTS, adaptive probing chip, auto-focus, non-destructive Undo-able merge, and redirects to /", async () => {
+  it("conducts multi-bubble step-by-step chat with synchronized single-call TTS when unmuted, adaptive probing chip, auto-focus, non-destructive Undo-able merge, and redirects to /", async () => {
+    writeTtsMutedPreference(false);
     const { playedUrls } = setupAudioAndUrlMocks({ autoEndMs: 5 });
 
     const interviewResponses = [
@@ -303,7 +308,8 @@ describe("AiInterviewStudio (/wawancara)", () => {
     expect(useCvStore.getState().document.fullName).toBe("");
   });
 
-  it("hard-disconnects TTS on mute: aborts all concurrent prefetched fetches, immediately reveals remaining bubbles, and makes zero /api/ai/tts calls on subsequent turns", async () => {
+  it("hard-disconnects TTS on mute: aborts in-flight fetch, immediately reveals remaining bubbles, and makes zero /api/ai/tts calls on subsequent turns", async () => {
+    writeTtsMutedPreference(false);
     setupAudioAndUrlMocks({ autoEndMs: 5 });
 
     let interviewCalls = 0;
@@ -403,6 +409,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
   });
 
   it("persists multi-bubble conversation in sessionStorage across remount and shows honest Retry error when API returns 503", async () => {
+    writeTtsMutedPreference(false);
     setupAudioAndUrlMocks({ autoEndMs: 5 });
     useCvStore.setState({
       document: structuredClone(SAMPLE_CV_DRAFTS[0]!),
@@ -539,36 +546,7 @@ describe("AiInterviewStudio (/wawancara)", () => {
     expect(screen.getAllByTestId("assistant-bubble")).toHaveLength(2);
   });
 
-  it("supports target page-length selection, selective per-section finalize checkboxes, and progressive SpeechRecognition mic dictation", async () => {
-    window.localStorage.setItem(INTERVIEW_TTS_MUTED_STORAGE_KEY, "true");
-
-    // Mock browser webkitSpeechRecognition cleanly
-    const recognitionState: { current: MockSpeechRecognition | null } = { current: null };
-
-    class MockSpeechRecognition {
-      lang = "";
-      continuous = false;
-      interimResults = false;
-      onresult:
-        | ((ev: {
-            resultIndex: number;
-            results: Array<{ isFinal: boolean; 0: { transcript: string }; length: number }>;
-          }) => void)
-        | null = null;
-      onerror: ((ev: { error?: string }) => void) | null = null;
-      onend: (() => void) | null = null;
-      start = vi.fn();
-      stop = vi.fn(() => {
-        this.onend?.();
-      });
-      abort = vi.fn();
-      constructor() {
-        recognitionState.current = this;
-      }
-    }
-
-    (window as unknown as Record<string, unknown>).webkitSpeechRecognition = MockSpeechRecognition;
-
+  it("supports target page-length selection and selective per-section finalize checkboxes while keeping mic hidden", async () => {
     const sentPayloads: Array<Record<string, unknown>> = [];
     let callIdx = 0;
     const responses = [
@@ -616,106 +594,50 @@ describe("AiInterviewStudio (/wawancara)", () => {
       })
     );
 
-    try {
-      render(<AiInterviewStudio />);
+    render(<AiInterviewStudio />);
 
-      await waitFor(() => {
-        expect(screen.getByText(/Halo! Nama kamu siapa/i)).toBeInTheDocument();
-      });
-
-      // Switch target page length to 2 Hal. A4
-      fireEvent.click(screen.getByRole("button", { name: "2 Hal. A4" }));
-
-      // Use SpeechRecognition mic button to dictate reply
-      const micButton = screen.getByTestId("interview-mic-button");
-      expect(micButton).toHaveAttribute("aria-pressed", "false");
-      fireEvent.click(micButton);
-      expect(recognitionState.current).not.toBeNull();
-      expect(recognitionState.current?.lang).toBe("en-US");
-      expect(recognitionState.current?.start).toHaveBeenCalledTimes(1);
-
-      // Simulate speech recognition final result
-      act(() => {
-        recognitionState.current?.onresult?.({
-          resultIndex: 0,
-          results: [
-            {
-              isFinal: true,
-              length: 1,
-              0: { transcript: "Nama saya Dewi Lestari, Staff Backend Engineer." },
-            },
-          ],
-        });
-      });
-
-      const input = screen.getByLabelText("Balas pertanyaan wawancara AI") as HTMLTextAreaElement;
-      await waitFor(() => {
-        expect(input.value).toContain("Nama saya Dewi Lestari");
-      });
-
-      fireEvent.click(screen.getByRole("button", { name: "Kirim jawaban" }));
-
-      await waitFor(() => {
-        expect(screen.getByText(/Siap! Ada keahlian lain/i)).toBeInTheDocument();
-      });
-      expect(sentPayloads[1]?.targetPageLength).toBe(2);
-
-      // Finalize and selectively uncheck "skills" before applying
-      fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
-      await waitFor(() => {
-        expect(screen.getByTestId("interview-section-checkbox-skills")).toBeInTheDocument();
-      });
-      expect(sentPayloads[2]?.targetPageLength).toBe(2);
-
-      const skillsCheckbox = screen.getByTestId("interview-section-checkbox-skills");
-      fireEvent.click(skillsCheckbox);
-      expect(skillsCheckbox).not.toBeChecked();
-
-      fireEvent.click(screen.getByRole("button", { name: /Terapkan ke Lembar CV/i }));
-
-      expect(useCvStore.getState().document.fullName).toBe("Dewi Lestari");
-      // Unchecked section must NOT be applied to the CV document
-      expect(useCvStore.getState().document.skills).toEqual([]);
-      expect(pushMock).toHaveBeenCalledWith("/");
-    } finally {
-      delete (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
-    }
-  });
-
-  it("recovers cleanly from browser autoplay block via 1-click Putar suara button with zero extra /api/ai/tts fetches", async () => {
-    const createUrlMock = vi.fn().mockReturnValue("blob:blocked-turn-1");
-    const revokeUrlMock = vi.fn();
-    vi.stubGlobal("URL", {
-      ...URL,
-      createObjectURL: createUrlMock,
-      revokeObjectURL: revokeUrlMock,
+    await waitFor(() => {
+      expect(screen.getByText(/Halo! Nama kamu siapa/i)).toBeInTheDocument();
     });
 
-    let playCount = 0;
-    const playedSrcs: string[] = [];
-    class AutoplayBlockedOnceAudio {
-      src = "";
-      onended: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      ontimeupdate: (() => void) | null = null;
-      constructor(src: string) {
-        this.src = src;
-      }
-      play = vi.fn(() => {
-        playCount += 1;
-        playedSrcs.push(this.src);
-        if (playCount === 1) {
-          const err = new Error("User gesture required");
-          err.name = "NotAllowedError";
-          return Promise.reject(err);
-        }
-        setTimeout(() => this.onended?.(), 5);
-        return Promise.resolve();
-      });
-      pause = vi.fn();
-    }
-    vi.stubGlobal("Audio", AutoplayBlockedOnceAudio);
+    // Microphone dictation & replay audio UI must remain hidden
+    expect(screen.queryByTestId("interview-mic-button")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("interview-replay-audio-button")).not.toBeInTheDocument();
 
+    // Switch target page length to 2 Hal. A4
+    fireEvent.click(screen.getByRole("button", { name: "2 Hal. A4" }));
+
+    const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
+    fireEvent.change(input, {
+      target: { value: "Nama saya Dewi Lestari, Staff Backend Engineer." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Kirim jawaban" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Siap! Ada keahlian lain/i)).toBeInTheDocument();
+    });
+    expect(sentPayloads[1]?.targetPageLength).toBe(2);
+
+    // Finalize and selectively uncheck "skills" before applying
+    fireEvent.click(screen.getByRole("button", { name: /Selesai & Susun CV/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("interview-section-checkbox-skills")).toBeInTheDocument();
+    });
+    expect(sentPayloads[2]?.targetPageLength).toBe(2);
+
+    const skillsCheckbox = screen.getByTestId("interview-section-checkbox-skills");
+    fireEvent.click(skillsCheckbox);
+    expect(skillsCheckbox).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /Terapkan ke Lembar CV/i }));
+
+    expect(useCvStore.getState().document.fullName).toBe("Dewi Lestari");
+    // Unchecked section must NOT be applied to the CV document
+    expect(useCvStore.getState().document.skills).toEqual([]);
+    expect(pushMock).toHaveBeenCalledWith("/");
+  });
+
+  it("defaults to muted with zero /api/ai/tts calls, no replay button, and no quota pause label", async () => {
     let ttsCalls = 0;
     vi.stubGlobal(
       "fetch",
@@ -723,7 +645,10 @@ describe("AiInterviewStudio (/wawancara)", () => {
         const url = typeof input === "string" ? input : input.toString();
         if (url === "/api/ai/tts") {
           ttsCalls += 1;
-          return makeMockWavResponse();
+          return new Response(JSON.stringify({ error: "Kuota penuh" }), {
+            status: 429,
+            headers: { "Retry-After": "30" },
+          });
         }
         return new Response(
           JSON.stringify({
@@ -743,21 +668,38 @@ describe("AiInterviewStudio (/wawancara)", () => {
 
     render(<AiInterviewStudio />);
 
-    const replayBtn = await screen.findByTestId(
-      "interview-replay-audio-button",
-      {},
-      { timeout: 3000 }
-    );
-    expect(replayBtn).toHaveTextContent("Putar suara");
-    expect(ttsCalls).toBe(1);
-    expect(revokeUrlMock).not.toHaveBeenCalledWith("blob:blocked-turn-1");
-
-    // Clicking "Putar suara" replays the preserved blob URL with 0 extra TTS calls
-    fireEvent.click(replayBtn);
     await waitFor(() => {
-      expect(playCount).toBe(2);
+      expect(screen.getByText(/Siap kita susun CV kamu bareng-bareng/i)).toBeInTheDocument();
     });
-    expect(ttsCalls).toBe(1);
-    expect(playedSrcs).toEqual(["blob:blocked-turn-1", "blob:blocked-turn-1"]);
+
+    const muteBtn = screen.getByTestId("interview-tts-mute-button");
+    expect(muteBtn).toHaveAttribute("aria-pressed", "true");
+    expect(muteBtn).toHaveAttribute("aria-label", "Aktifkan suara AI");
+    expect(muteBtn).toHaveTextContent("");
+    const restartBtn = screen.getByRole("button", { name: "Mulai sesi wawancara baru" });
+    expect(restartBtn).toBeDisabled();
+    expect(restartBtn).toHaveTextContent("");
+    expect(ttsCalls).toBe(0);
+    expect(screen.queryByTestId("interview-replay-audio-button")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("interview-mic-button")).not.toBeInTheDocument();
+
+    // Unmuting enables TTS cleanly while keeping the button icon-only (no pause label)
+    fireEvent.click(muteBtn);
+    expect(muteBtn).toHaveAttribute("aria-pressed", "false");
+    expect(muteBtn).toHaveAttribute("aria-label", "Matikan suara AI untuk hemat token");
+    expect(muteBtn).toHaveTextContent("");
+
+    const input = screen.getByLabelText("Balas pertanyaan wawancara AI");
+    fireEvent.change(input, { target: { value: "Siap, nama saya Arya." } });
+    fireEvent.click(screen.getByRole("button", { name: "Kirim jawaban" }));
+
+    await waitFor(() => {
+      expect(ttsCalls).toBe(1);
+    });
+    await waitFor(() => {
+      expect(muteBtn).toHaveClass("text-warning");
+    });
+    expect(muteBtn).toHaveTextContent("");
+    expect(restartBtn).not.toBeDisabled();
   });
 });

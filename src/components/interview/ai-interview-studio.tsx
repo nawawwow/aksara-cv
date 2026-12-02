@@ -18,8 +18,6 @@ import {
   CheckCircle2,
   FastForward,
   Loader2,
-  Mic,
-  MicOff,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -48,51 +46,6 @@ import { useCvStore } from "@/store/cv-store";
 import { readTtsMutedSnapshot, useInterviewTts } from "./use-interview-tts";
 
 const INTERVIEW_SESSION_STORAGE_KEY = "aksara-cv:interview-session-v1";
-
-interface BrowserSpeechRecognitionAlternative {
-  readonly transcript: string;
-}
-
-interface BrowserSpeechRecognitionResult {
-  readonly isFinal: boolean;
-  readonly length: number;
-  readonly [index: number]: BrowserSpeechRecognitionAlternative | undefined;
-}
-
-interface BrowserSpeechRecognitionResultList {
-  readonly length: number;
-  readonly [index: number]: BrowserSpeechRecognitionResult | undefined;
-}
-
-interface BrowserSpeechRecognitionEvent {
-  readonly resultIndex: number;
-  readonly results: BrowserSpeechRecognitionResultList;
-}
-
-interface BrowserSpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-
-type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognitionInstance;
-
-function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConstructor | null {
-  if (typeof window === "undefined") return null;
-  const win = window as Window & {
-    SpeechRecognition?: BrowserSpeechRecognitionConstructor;
-    webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
-const noopSubscribe = () => () => {};
 
 interface InterviewSessionState {
   messages: InterviewMessage[];
@@ -314,26 +267,16 @@ export function AiInterviewStudio() {
   );
 
   const [inputText, setInputText] = useState("");
-  const [interimTranscript, setInterimTranscript] = useState("");
-  const [isListening, setIsListening] = useState(false);
   const [deselectedSections, setDeselectedSections] = useState<Set<InterviewPatchSectionKey>>(
     () => new Set()
   );
   const [loadingMode, setLoadingMode] = useState<"turn" | "finalize" | null>(null);
   const [revealState, setRevealState] = useState<BubbleRevealState | null>(null);
-  const [autoplayBlockedTurn, setAutoplayBlockedTurn] = useState<number | null>(null);
-  const [replayingTurn, setReplayingTurn] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastFailedAction, setLastFailedAction] = useState<RetryAction | null>(null);
   const [hydrationFallbackReady, setHydrationFallbackReady] = useState(false);
   const hydrationReady =
     hasHydrated || Boolean(useCvStore.persist?.hasHydrated?.()) || hydrationFallbackReady;
-
-  const isSpeechSupported = useSyncExternalStore(
-    noopSubscribe,
-    () => getSpeechRecognitionConstructor() !== null,
-    () => false
-  );
 
   const {
     isMuted,
@@ -347,35 +290,12 @@ export function AiInterviewStudio() {
     isGenerationCurrent,
     fetchBubbleAudio,
     playAudioUrl,
-    playPreservedAudio,
   } = useInterviewTts();
 
   const startedOnceRef = useRef(false);
   const activeRequestAbortRef = useRef<AbortController | null>(null);
-  const recognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const stopDictation = useCallback((abort = false) => {
-    const recognition = recognitionRef.current;
-    recognitionRef.current = null;
-    if (recognition) {
-      recognition.onresult = null;
-      recognition.onerror = null;
-      recognition.onend = null;
-      try {
-        if (abort) {
-          recognition.abort();
-        } else {
-          recognition.stop();
-        }
-      } catch {
-        // Ignore browser SpeechRecognition teardown errors
-      }
-    }
-    setIsListening(false);
-    setInterimTranscript("");
-  }, []);
 
   const abortActiveInterviewRequest = useCallback(() => {
     const controller = activeRequestAbortRef.current;
@@ -391,10 +311,9 @@ export function AiInterviewStudio() {
 
   useEffect(() => {
     return () => {
-      stopDictation(true);
       abortActiveInterviewRequest();
     };
-  }, [abortActiveInterviewRequest, stopDictation]);
+  }, [abortActiveInterviewRequest]);
 
   const isInitialStarting = session.messages.length === 0 && !errorMessage;
   const isLoading = loadingMode !== null || isInitialStarting;
@@ -466,8 +385,6 @@ export function AiInterviewStudio() {
   const orchestrateBubbleReveal = useCallback(
     async (messageIndex: number, bubbles: string[]) => {
       if (bubbles.length === 0) return;
-      setAutoplayBlockedTurn(null);
-      setReplayingTurn(null);
 
       const revealByTextPacing = (initialVisible: number) => {
         if (initialVisible >= bubbles.length || prefersReducedMotion()) {
@@ -482,7 +399,7 @@ export function AiInterviewStudio() {
         });
       };
 
-      // Hard-disconnect token-saving path (when muted) or temporary timed 429 cooldown
+      // Hard-disconnect token-saving path (when muted) or silent timed 429 cooldown
       if (readTtsMutedSnapshot() || isQuotaCooldownActive()) {
         revealByTextPacing(1);
         return;
@@ -535,7 +452,6 @@ export function AiInterviewStudio() {
       let highestRevealed = singleOrReduced ? bubbles.length : 1;
 
       const playOutcome = await playAudioUrl(audioResult.url, generation, {
-        preserveOnAutoplayBlocked: true,
         onProgress: (currentTimeSec, durationSec) => {
           if (singleOrReduced || !isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
             return;
@@ -571,13 +487,7 @@ export function AiInterviewStudio() {
         return;
       }
 
-      if (playOutcome === "autoplay_blocked") {
-        setAutoplayBlockedTurn(messageIndex);
-        revealByTextPacing(Math.max(1, highestRevealed));
-        return;
-      }
-
-      if (playOutcome === "error") {
+      if (playOutcome === "autoplay_blocked" || playOutcome === "error") {
         revealByTextPacing(Math.max(1, highestRevealed));
         return;
       }
@@ -586,46 +496,6 @@ export function AiInterviewStudio() {
       setRevealState(null);
     },
     [beginSequence, fetchBubbleAudio, isGenerationCurrent, isQuotaCooldownActive, playAudioUrl]
-  );
-
-  const handleReplayTurnAudio = useCallback(
-    async (messageIndex: number, bubbles: string[]) => {
-      if (bubbles.length === 0) return;
-
-      stopDictation(true);
-      resetQuotaCooldown();
-      setReplayingTurn(messageIndex);
-
-      try {
-        if (autoplayBlockedTurn === messageIndex) {
-          setAutoplayBlockedTurn(null);
-          const preservedOutcome = await playPreservedAudio();
-          if (preservedOutcome !== null) {
-            return;
-          }
-        }
-
-        const generation = beginSequence();
-        const spokenTurnText = bubbles.join("\n\n").slice(0, 1500);
-        const audioResult = await fetchBubbleAudio(spokenTurnText, generation);
-        if (!isGenerationCurrent(generation) || audioResult.status !== "ok") {
-          return;
-        }
-        await playAudioUrl(audioResult.url, generation);
-      } finally {
-        setReplayingTurn((current) => (current === messageIndex ? null : current));
-      }
-    },
-    [
-      autoplayBlockedTurn,
-      beginSequence,
-      fetchBubbleAudio,
-      isGenerationCurrent,
-      playAudioUrl,
-      playPreservedAudio,
-      resetQuotaCooldown,
-      stopDictation,
-    ]
   );
 
   // Auto-resize composer textarea without spawning a 1-line border-box scrollbar
@@ -956,7 +826,6 @@ export function AiInterviewStudio() {
   }, [hydrationReady, orchestrateBubbleReveal, session.messages.length]);
 
   const handleToggleMute = () => {
-    setAutoplayBlockedTurn(null);
     toggleMute(() => {
       setRevealState(null);
     });
@@ -970,74 +839,10 @@ export function AiInterviewStudio() {
     });
   };
 
-  const handleToggleDictation = () => {
-    if (isComposerDisabled || !isSpeechSupported) return;
-    if (isListening) {
-      stopDictation(false);
-      return;
-    }
-
-    const SpeechCtor = getSpeechRecognitionConstructor();
-    if (!SpeechCtor) return;
-
-    stopPlayback();
-    stopDictation(true);
-
-    try {
-      const recognition = new SpeechCtor();
-      recognition.lang = cvDoc.cvLocale === "en" ? "en-US" : "id-ID";
-      recognition.continuous = true;
-      recognition.interimResults = true;
-
-      recognition.onresult = (event) => {
-        let finalChunk = "";
-        let interimChunk = "";
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const res = event.results[i];
-          const transcript = res?.[0]?.transcript?.trim() ?? "";
-          if (!transcript) continue;
-          if (res?.isFinal) {
-            finalChunk = finalChunk ? `${finalChunk} ${transcript}` : transcript;
-          } else {
-            interimChunk = interimChunk ? `${interimChunk} ${transcript}` : transcript;
-          }
-        }
-        setInterimTranscript(interimChunk);
-        if (finalChunk) {
-          setInputText((prev) => {
-            const trimmedPrev = prev.trimEnd();
-            return trimmedPrev ? `${trimmedPrev} ${finalChunk}` : finalChunk;
-          });
-        }
-      };
-
-      recognition.onerror = () => {
-        recognitionRef.current = null;
-        setIsListening(false);
-        setInterimTranscript("");
-      };
-
-      recognition.onend = () => {
-        recognitionRef.current = null;
-        setIsListening(false);
-        setInterimTranscript("");
-      };
-
-      recognitionRef.current = recognition;
-      setIsListening(true);
-      recognition.start();
-    } catch {
-      recognitionRef.current = null;
-      setIsListening(false);
-      setInterimTranscript("");
-    }
-  };
-
   const handleSend = () => {
     const trimmed = inputText.trim();
     if (!trimmed || isBusy || reachedTurnLimit) return;
 
-    stopDictation(true);
     stopPlayback();
     const nextMessages: InterviewMessage[] = [
       ...session.messages,
@@ -1060,7 +865,6 @@ export function AiInterviewStudio() {
 
   const handleSkipTopic = () => {
     if (isBusy || reachedTurnLimit) return;
-    stopDictation(true);
     stopPlayback();
     const skipLabel =
       session.lastIntent === "probe_deeper"
@@ -1087,7 +891,6 @@ export function AiInterviewStudio() {
 
   const handleFinalize = () => {
     if (isBusy || !hasUserReply) return;
-    stopDictation(true);
     stopPlayback();
     void requestFinalize(session.messages);
   };
@@ -1151,7 +954,6 @@ export function AiInterviewStudio() {
 
   const handleApplyToCv = () => {
     if (!session.draftResult || !effectivePatch || !canApplySelectedPatch) return;
-    stopDictation(true);
     stopPlayback();
     const extractedJd = session.draftResult.targetJobDescription?.trim();
     updateDocument((doc) => mergeInterviewPatchIntoCv(doc, effectivePatch), { immediate: true });
@@ -1174,8 +976,7 @@ export function AiInterviewStudio() {
   };
 
   const handleRestartSession = () => {
-    if (isBusy) return;
-    stopDictation(true);
+    if (isBusy || (!hasUserReply && !errorMessage)) return;
     stopPlayback();
     resetQuotaCooldown();
     setInputText("");
@@ -1248,7 +1049,7 @@ export function AiInterviewStudio() {
                     ? "Suara AI sedang jeda sementara (batas kuota) — otomatis aktif kembali dalam ~30 detik"
                     : "Suara aktif — klik untuk matikan"
               }
-              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px] sm:min-w-0 ${
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:h-9 sm:w-9 ${
                 !isMuted && isSpeaking
                   ? "text-tertiary"
                   : !isMuted && isQuotaLimited
@@ -1261,24 +1062,18 @@ export function AiInterviewStudio() {
               ) : (
                 <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">
-                {isMuted ? "Suara mati" : isQuotaLimited ? "Suara (jeda)" : "Suara"}
-              </span>
             </button>
 
-            {hasUserReply || errorMessage ? (
-              <button
-                type="button"
-                onClick={handleRestartSession}
-                disabled={isBusy}
-                aria-label="Mulai sesi wawancara baru"
-                title="Mulai sesi baru"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:opacity-40 sm:min-h-[36px] sm:min-w-0"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Mulai sesi baru</span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={handleRestartSession}
+              disabled={isBusy || (!hasUserReply && !errorMessage)}
+              aria-label="Mulai sesi wawancara baru"
+              title="Mulai sesi baru"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-secondary sm:h-9 sm:w-9"
+            >
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </header>
@@ -1320,86 +1115,47 @@ export function AiInterviewStudio() {
                 <div
                   key={`msg-${idx}`}
                   data-testid="assistant-turn"
-                  className="flex items-start gap-2.5 self-start sm:max-w-[88%]"
+                  className="flex max-w-[85%] flex-col items-start gap-1.5 self-start"
+                  aria-live="polite"
+                  aria-atomic="false"
+                  aria-relevant="additions"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-tertiary/20 bg-tertiary/10 text-tertiary"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                  </span>
-                  <div
-                    className="flex flex-col items-start gap-1.5"
-                    aria-live="polite"
-                    aria-atomic="false"
-                    aria-relevant="additions"
-                  >
-                    {visibleBubbles.map((bubbleText, bubbleIdx) => (
-                      <div
-                        key={`msg-${idx}-b-${bubbleIdx}`}
-                        data-testid="assistant-bubble"
-                        className={`rounded-2xl border border-outline bg-surface px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-line text-primary shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${
-                          bubbleIdx === 0 ? "rounded-tl-sm" : "rounded-tl-md"
-                        }`}
-                      >
-                        {bubbleText}
-                      </div>
-                    ))}
+                  {visibleBubbles.map((bubbleText, bubbleIdx) => (
+                    <div
+                      key={`msg-${idx}-b-${bubbleIdx}`}
+                      data-testid="assistant-bubble"
+                      className={`rounded-2xl border border-outline bg-surface px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-line text-primary shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${
+                        bubbleIdx === 0 ? "rounded-tl-sm" : "rounded-tl-md"
+                      }`}
+                    >
+                      {bubbleText}
+                    </div>
+                  ))}
 
-                    {showTypingIndicator ? (
-                      <div
-                        data-testid="ai-typing-indicator"
-                        aria-label={
-                          revealState?.mode === "tts" && visibleBubbles.length === 0
-                            ? "Konsultan sedang menyiapkan pesan suara"
-                            : "Konsultan sedang mengetik pesan lanjutan"
-                        }
-                        className="inline-flex items-center gap-1 rounded-2xl rounded-tl-md border border-outline bg-surface px-3.5 py-2.5 text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:0ms] motion-reduce:animate-none"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:150ms] motion-reduce:animate-none"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:300ms] motion-reduce:animate-none"
-                        />
-                      </div>
-                    ) : null}
-
-                    {!isCurrentRevealing &&
-                    !isLoading &&
-                    idx === session.messages.length - 1 &&
-                    (!isMuted || autoplayBlockedTurn === idx) ? (
-                      <button
-                        type="button"
-                        data-testid="interview-replay-audio-button"
-                        disabled={replayingTurn === idx}
-                        onClick={() => void handleReplayTurnAudio(idx, allBubbles)}
-                        aria-label={
-                          autoplayBlockedTurn === idx
-                            ? "Putar suara AI yang diblokir browser"
-                            : "Putar ulang suara pesan AI"
-                        }
-                        className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-tertiary disabled:opacity-50 ${
-                          autoplayBlockedTurn === idx
-                            ? "border border-tertiary/40 bg-tertiary/10 text-tertiary hover:bg-tertiary hover:text-on-tertiary"
-                            : "text-secondary hover:bg-surface hover:text-primary"
-                        }`}
-                      >
-                        {replayingTurn === idx ? (
-                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Volume2 className="h-3 w-3" aria-hidden="true" />
-                        )}
-                        <span>{autoplayBlockedTurn === idx ? "Putar suara" : "Putar ulang"}</span>
-                      </button>
-                    ) : null}
-                  </div>
+                  {showTypingIndicator ? (
+                    <div
+                      data-testid="ai-typing-indicator"
+                      aria-label={
+                        revealState?.mode === "tts" && visibleBubbles.length === 0
+                          ? "Konsultan sedang menyiapkan pesan suara"
+                          : "Konsultan sedang mengetik pesan lanjutan"
+                      }
+                      className="inline-flex items-center gap-1 rounded-2xl rounded-tl-md border border-outline bg-surface px-3.5 py-2.5 text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:0ms] motion-reduce:animate-none"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:150ms] motion-reduce:animate-none"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:300ms] motion-reduce:animate-none"
+                      />
+                    </div>
+                  ) : null}
                 </div>
               );
             }
@@ -1693,25 +1449,6 @@ export function AiInterviewStudio() {
             </div>
           ) : null}
 
-          {isListening ? (
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="interview-dictation-status"
-              className="mb-1.5 flex items-center gap-2 text-[12px] text-tertiary"
-            >
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 animate-pulse rounded-full bg-tertiary motion-reduce:animate-none"
-              />
-              <span className="truncate">
-                {interimTranscript
-                  ? `Mendengarkan: "${interimTranscript}"`
-                  : "Mikrofon aktif — silakan berbicara santai..."}
-              </span>
-            </div>
-          ) : null}
-
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1736,32 +1473,6 @@ export function AiInterviewStudio() {
               }
               className="max-h-40 min-h-[44px] flex-1 resize-none overflow-hidden rounded-md border border-outline bg-neutral px-3.5 py-[9px] text-[14px] leading-6 text-primary placeholder:text-[#6b7280] focus:border-tertiary focus:bg-surface focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             />
-            {isSpeechSupported ? (
-              <button
-                type="button"
-                data-testid="interview-mic-button"
-                onClick={handleToggleDictation}
-                disabled={isComposerDisabled}
-                aria-pressed={isListening}
-                aria-label={isListening ? "Hentikan dikte suara" : "Mulai dikte suara"}
-                title={
-                  isListening
-                    ? "Sedang mendengarkan — klik untuk berhenti"
-                    : "Dikte jawaban lewat mikrofon"
-                }
-                className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-35 ${
-                  isListening
-                    ? "border-tertiary bg-tertiary/10 text-tertiary hover:bg-tertiary/20"
-                    : "border-outline bg-neutral text-secondary hover:bg-surface hover:text-primary"
-                }`}
-              >
-                {isListening ? (
-                  <MicOff className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Mic className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-            ) : null}
             <button
               type="submit"
               disabled={!inputText.trim() || isComposerDisabled}
