@@ -12,6 +12,7 @@ export interface AtsDrawerProps {
   doc: CvDocument;
   jobDescription: string;
   onJobDescriptionChange: (jd: string) => void;
+  onOptimizeWeakBullet?: () => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function AtsDrawer({
   doc,
   jobDescription,
   onJobDescriptionChange,
+  onOptimizeWeakBullet,
   onClose,
 }: AtsDrawerProps) {
   const panelRef = useRef<HTMLElement>(null);
@@ -66,6 +68,8 @@ export function AtsDrawer({
             cvInput={doc}
             jobDescription={jobDescription}
             onJobDescriptionChange={onJobDescriptionChange}
+            onOptimizeWeakBullet={onOptimizeWeakBullet}
+            showInterviewAction
             compact
           />
         </div>

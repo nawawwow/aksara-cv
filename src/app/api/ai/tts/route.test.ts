@@ -159,7 +159,7 @@ describe("POST /api/ai/tts", () => {
       new Request("http://localhost:3000/api/ai/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-real-ip": "10.2.0.4" },
-        body: "a".repeat(5_000),
+        body: "a".repeat(9_000),
       })
     );
     expect(hugeRes.status).toBe(413);
@@ -188,9 +188,54 @@ describe("POST /api/ai/tts", () => {
     expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
   });
 
-  it("propagates upstream Gemini 429 quota limits as HTTP 429 and exports maxDuration=60", async () => {
+  it("falls back automatically to gemini-3.8-flash-lite-tts when primary returns 429, and propagates 429 when both hit quota", async () => {
     expect(maxDuration).toBe(60);
     process.env.GEMINI_API_KEY = "test-server-key";
+
+    // 1. Primary 429 -> automatic retry on gemini-3.8-flash-lite-tts succeeds with 200 WAV
+    const fallbackFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('{"error":{"code":"too_many_requests"}}', { status: 429 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            steps: [
+              {
+                type: "model_output",
+                content: [
+                  {
+                    type: "audio",
+                    mime_type: "audio/wav",
+                    data: Buffer.from("RIFFlite").toString("base64"),
+                  },
+                ],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+    vi.stubGlobal("fetch", fallbackFetch);
+
+    const okRes = await POST(
+      new Request("http://localhost:3000/api/ai/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-real-ip": "10.2.0.8" },
+        body: JSON.stringify({
+          text: "Halo! Senang banget bisa bantu kamu.\n\nNama lengkap kamu siapa?",
+        }),
+      })
+    );
+    expect(okRes.status).toBe(200);
+    expect(fallbackFetch).toHaveBeenCalledTimes(2);
+    const secondPayload = JSON.parse(String(fallbackFetch.mock.calls[1]?.[1]?.body ?? "{}")) as {
+      model?: string;
+    };
+    expect(secondPayload.model).toBe("gemini-3.8-flash-lite-tts");
+
+    // 2. Both primary and lite fallback return 429 -> propagates honest HTTP 429 + Retry-After: 30
     vi.stubGlobal(
       "fetch",
       vi
@@ -207,7 +252,7 @@ describe("POST /api/ai/tts", () => {
     );
 
     expect(res.status).toBe(429);
-    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(res.headers.get("Retry-After")).toBe("30");
     const body = (await res.json()) as { error: string };
     expect(body.error).toMatch(/Kuota layanan suara AI/i);
   });

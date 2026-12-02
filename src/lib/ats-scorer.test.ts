@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  ENGLISH_ACTION_VERBS,
   INDONESIAN_ACTION_VERBS,
   evaluateAtsScore,
   extractKeywordsFromJobDescription,
   getAtsScoreVariant,
+  startsWithActionVerb,
+  stripNonMetricNumbers,
 } from "./ats-scorer";
 import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "./cv-fixtures";
 
@@ -155,5 +158,121 @@ describe("evaluateAtsScore", () => {
     );
     expect(kws).not.toContain("membutuhkan");
     expect(kws).toContain("PostgreSQL");
+  });
+
+  it("enforces leading action verbs, expands English/Indonesian leadership verbs, and rejects mid-sentence passive verbs", () => {
+    expect(ENGLISH_ACTION_VERBS).toEqual(
+      expect.arrayContaining([
+        "directed",
+        "founded",
+        "chaired",
+        "steered",
+        "eliminated",
+        "enabled",
+        "pioneered",
+        "authored",
+        "shipped",
+        "scaled",
+        "conducted",
+        "maintained",
+        "resolved",
+        "completed",
+        "earned",
+      ])
+    );
+    expect(INDONESIAN_ACTION_VERBS).toEqual(
+      expect.arrayContaining([
+        "mendirikan",
+        "merintis",
+        "memelihara",
+        "menghilangkan",
+        "mengarahkan",
+      ])
+    );
+
+    expect(startsWithActionVerb("Shipped zero-downtime migration for 12 services.")).toBe(true);
+    expect(startsWithActionVerb("Successfully scaled checkout throughput by 3x.")).toBe(true);
+    expect(startsWithActionVerb("Berhasil meningkatkan konversi sebesar 22%.")).toBe(true);
+    // Passive bullets with a strong verb buried mid-sentence must NOT pass
+    expect(startsWithActionVerb("Responsible for maintaining features that we developed.")).toBe(
+      false
+    );
+    expect(startsWithActionVerb("Bertanggung jawab atas modul yang dikembangkan tim.")).toBe(false);
+    expect(startsWithActionVerb("Was involved in an app built for internal staff.")).toBe(false);
+  });
+
+  it("filters software version and product numbers from impact metrics while preserving genuine metrics", () => {
+    const versionOnly = stripNonMetricNumbers(
+      "Built frontend with React 19, Next.js 16, Zod v4, Web3, Win32, and X-Plane 12 plugin."
+    );
+    expect(versionOnly).not.toMatch(/\d/);
+
+    const versionOnlyCv = {
+      ...structuredClone(SAMPLE_CV_DRAFTS[0]!),
+      experiences: [
+        {
+          id: "exp-ver",
+          company: "PT Versi",
+          role: "Frontend Engineer",
+          location: "Jakarta",
+          period: "2024 – Present",
+          highlights: [
+            "Built modern portal with React 19, Next.js 16, Zod v4, and Win32 SDK.",
+            "Maintained X-Plane 12 telemetry bridge for Web3 clients.",
+          ],
+        },
+      ],
+      projects: [],
+      organizations: [],
+    };
+    expect(evaluateAtsScore(versionOnlyCv).breakdown.impactMetrics).toBe(0);
+
+    const genuineMetricCv = {
+      ...versionOnlyCv,
+      experiences: [
+        {
+          ...versionOnlyCv.experiences[0]!,
+          highlights: [
+            "Engineered WebGL viewport rendering at 60 FPS with <16ms frame latency across 500+ users.",
+            "Reduced cloud spend by $12,000 annually while cutting API latency by 45%.",
+          ],
+        },
+      ],
+    };
+    expect(evaluateAtsScore(genuineMetricCv).breakdown.impactMetrics).toBe(20);
+  });
+
+  it("extracts high-signal technical bigrams and slash compounds while filtering English/Indonesian JD filler words", () => {
+    const jd =
+      "We are looking for a strong remote/hybrid candidate skilled in building, developing, and maintaining scalable solutions of Machine Learning, Next.js, REST API, CI/CD, Tailwind CSS, and Unit Testing. Responsibilities include collaborating within teams as a bonus.";
+    const kws = extractKeywordsFromJobDescription(jd);
+    const lower = kws.map((k) => k.toLowerCase());
+
+    expect(lower).toContain("machine learning");
+    expect(lower).toContain("rest api");
+    expect(lower).toContain("tailwind css");
+    expect(lower).toContain("unit testing");
+    expect(lower).toContain("ci/cd");
+    expect(lower).toContain("next.js");
+    // Filler stopwords excluded
+    for (const filler of [
+      "build",
+      "develop",
+      "maintain",
+      "collaborate",
+      "across",
+      "within",
+      "strong",
+      "bonus",
+      "hybrid",
+      "remote",
+      "candidate",
+      "responsibilities",
+      "skilled",
+      "in",
+      "of",
+    ]) {
+      expect(lower).not.toContain(filler);
+    }
   });
 });

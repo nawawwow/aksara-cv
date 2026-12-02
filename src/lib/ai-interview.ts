@@ -21,6 +21,24 @@ export const MAX_INTERVIEW_MESSAGES = 120;
 export const MAX_BUBBLES_PER_TURN = 3;
 export const MAX_PROBES_PER_TOPIC = 5;
 
+export const INTERVIEW_TARGET_PAGE_LENGTHS = [1, 2] as const;
+export type InterviewTargetPageLength = (typeof INTERVIEW_TARGET_PAGE_LENGTHS)[number];
+export const interviewTargetPageLengthSchema = z.union([z.literal(1), z.literal(2)]);
+
+export const INTERVIEW_PATCH_SECTION_KEYS = [
+  "profile",
+  "contact",
+  "summary",
+  "experiences",
+  "projects",
+  "educations",
+  "organizations",
+  "skills",
+  "certifications",
+] as const;
+
+export type InterviewPatchSectionKey = (typeof INTERVIEW_PATCH_SECTION_KEYS)[number];
+
 export const INTERVIEW_TURN_INTENTS = [
   "rapport",
   "collect_fact",
@@ -95,6 +113,7 @@ export function getMessageBubbles(message: InterviewMessage): string[] {
 export const interviewRequestSchema = z.object({
   action: z.enum(["start", "chat", "finalize"]),
   cvLocale: cvLocaleSchema.optional(),
+  targetPageLength: interviewTargetPageLengthSchema.optional().default(1),
   currentDocument: cvDocumentSchema,
   jobDescription: z.string().trim().max(6000).optional().default(""),
   messages: z
@@ -193,8 +212,10 @@ export const interviewFinalizeResponseSchema = z.object({
 export type InterviewFinalizeResponse = z.infer<typeof interviewFinalizeResponseSchema>;
 
 export interface InterviewChangeSummaryItem {
+  key: InterviewPatchSectionKey;
   section: string;
   detail: string;
+  status: "baru" | "diperbarui";
 }
 
 /**
@@ -204,8 +225,133 @@ export function escapeXmlTagContent(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/**
+ * Formats an interview transcript into XML while compacting older turns once a conversation
+ * grows long, keeping recent turns (and, on finalize, all user facts) verbatim.
+ */
+export function formatTranscriptForPrompt(
+  messages: InterviewMessage[],
+  options?: {
+    mode?: "turn" | "finalize";
+    maxVerbatimTurns?: number;
+  }
+): string {
+  if (messages.length === 0) return "<empty />";
+
+  const mode = options?.mode ?? "turn";
+  const maxVerbatimTurns = options?.maxVerbatimTurns ?? (mode === "finalize" ? 40 : 20);
+  const compactionThreshold = maxVerbatimTurns + 4;
+
+  if (messages.length <= compactionThreshold) {
+    return messages
+      .map(
+        (msg, idx) =>
+          `<turn index="${idx + 1}" role="${msg.role}">${escapeXmlTagContent(msg.content)}</turn>`
+      )
+      .join("\n");
+  }
+
+  const splitIndex = messages.length - maxVerbatimTurns;
+  const olderMessages = messages.slice(0, splitIndex);
+  const recentMessages = messages.slice(splitIndex);
+
+  const digestLines = olderMessages
+    .map((msg, idx) => {
+      const normalized = msg.content.replace(/\s+/g, " ").trim();
+      if (mode === "finalize") {
+        // Never truncate user facts during finalize; only condense verbose assistant prompts
+        const condensed =
+          msg.role === "user"
+            ? normalized
+            : normalized.length > 140
+              ? `${normalized.slice(0, 137)}...`
+              : normalized;
+        return `<digest_turn index="${idx + 1}" role="${msg.role}">${escapeXmlTagContent(condensed)}</digest_turn>`;
+      }
+
+      const maxLen = msg.role === "user" ? 240 : 120;
+      const condensed =
+        normalized.length > maxLen ? `${normalized.slice(0, maxLen - 3)}...` : normalized;
+      return `<digest_turn index="${idx + 1}" role="${msg.role}">${escapeXmlTagContent(condensed)}</digest_turn>`;
+    })
+    .join("\n");
+
+  const recentLines = recentMessages
+    .map(
+      (msg, idx) =>
+        `<turn index="${splitIndex + idx + 1}" role="${msg.role}">${escapeXmlTagContent(msg.content)}</turn>`
+    )
+    .join("\n");
+
+  return [
+    `<earlier_conversation_digest omitted_verbatim_count="${olderMessages.length}">`,
+    digestLines,
+    "</earlier_conversation_digest>",
+    recentLines,
+  ].join("\n");
+}
+
 function normalizeLookupKey(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+const ENTITY_PREFIX_REGEX = /^(?:pt|cv|ud|fa|pd|yayasan|perusahaan|koperasi|the)\b\s*/i;
+const ENTITY_SUFFIX_REGEX = /\s*\b(?:tbk|inc|ltd|llc|corp|co|pte|gmbh|persero)$/i;
+
+/**
+ * Normalizes company, project, institution, and organization names for fuzzy deduplication:
+ * strips subtitles after dashes/colons, parenthetical qualifiers, punctuation, and legal prefixes/suffixes.
+ */
+export function normalizeEntityLookupKey(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+
+  const subtitleParts = trimmed.split(/\s*(?:—|–|:|\s-\s)\s*/);
+  const primarySegment =
+    subtitleParts[0] && subtitleParts[0].trim().length >= 3 ? subtitleParts[0] : trimmed;
+
+  const withoutParens = primarySegment.replace(/\s*\([^)]*\)\s*/g, " ");
+  let cleaned = withoutParens
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Iteratively strip repeated legal prefixes/suffixes (e.g., "PT. ... Tbk")
+  let previous = "";
+  while (cleaned !== previous) {
+    previous = cleaned;
+    cleaned = cleaned.replace(ENTITY_PREFIX_REGEX, "").replace(ENTITY_SUFFIX_REGEX, "").trim();
+  }
+
+  return cleaned || normalizeLookupKey(trimmed);
+}
+
+/**
+ * Returns true when two entity names refer to the same company, project, institution,
+ * or organization despite punctuation, legal prefixes, subtitles, or shortened mentions.
+ */
+export function areEntityNamesSimilar(a: string, b: string): boolean {
+  const normA = normalizeEntityLookupKey(a);
+  const normB = normalizeEntityLookupKey(b);
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+
+  const [shorter, longer] = normA.length <= normB.length ? [normA, normB] : [normB, normA];
+  if (shorter.length < 4) return false;
+
+  return longer.startsWith(`${shorter} `) || longer.endsWith(` ${shorter}`);
+}
+
+function pickPreferredEntityName(existingName: string, incomingName: string): string {
+  const existingTrimmed = existingName.trim();
+  const incomingTrimmed = incomingName.trim();
+  if (!incomingTrimmed) return existingTrimmed;
+  if (!existingTrimmed) return incomingTrimmed;
+  if (normalizeLookupKey(existingTrimmed) === normalizeLookupKey(incomingTrimmed)) {
+    return incomingTrimmed;
+  }
+  return incomingTrimmed.length >= existingTrimmed.length ? incomingTrimmed : existingTrimmed;
 }
 
 function makeInterviewEntryId(prefix: string, index: number): string {
@@ -407,14 +553,12 @@ function mergeExperiences(
 
   for (let idx = 0; idx < validIncoming.length; idx += 1) {
     const inc = validIncoming[idx]!;
-    const key = normalizeLookupKey(inc.company || inc.role);
+    const key = normalizeEntityLookupKey(inc.company || inc.role);
     const matchIndex = key
       ? merged.findIndex(
           (item) =>
-            (inc.company && normalizeLookupKey(item.company) === normalizeLookupKey(inc.company)) ||
-            (!inc.company &&
-              inc.role &&
-              normalizeLookupKey(item.role) === normalizeLookupKey(inc.role))
+            (inc.company && areEntityNamesSimilar(item.company, inc.company)) ||
+            (!inc.company && inc.role && areEntityNamesSimilar(item.role, inc.role))
         )
       : -1;
 
@@ -422,7 +566,7 @@ function mergeExperiences(
       const target = merged[matchIndex]!;
       merged[matchIndex] = {
         ...target,
-        company: inc.company || target.company,
+        company: pickPreferredEntityName(target.company, inc.company),
         role: inc.role || target.role,
         location: inc.location || target.location || "",
         period: inc.period || target.period,
@@ -475,14 +619,14 @@ function mergeProjects(
   for (let idx = 0; idx < validIncoming.length; idx += 1) {
     const inc = validIncoming[idx]!;
     const matchIndex = inc.name
-      ? merged.findIndex((item) => normalizeLookupKey(item.name) === normalizeLookupKey(inc.name))
+      ? merged.findIndex((item) => areEntityNamesSimilar(item.name, inc.name))
       : -1;
 
     if (matchIndex >= 0) {
       const target = merged[matchIndex]!;
       merged[matchIndex] = {
         ...target,
-        name: inc.name || target.name,
+        name: pickPreferredEntityName(target.name, inc.name),
         role: inc.role || target.role,
         context: inc.context || target.context || "",
         period: inc.period || target.period,
@@ -544,16 +688,14 @@ function mergeEducations(
   for (let idx = 0; idx < validIncoming.length; idx += 1) {
     const inc = validIncoming[idx]!;
     const matchIndex = inc.institution
-      ? merged.findIndex(
-          (item) => normalizeLookupKey(item.institution) === normalizeLookupKey(inc.institution)
-        )
+      ? merged.findIndex((item) => areEntityNamesSimilar(item.institution, inc.institution))
       : -1;
 
     if (matchIndex >= 0) {
       const target = merged[matchIndex]!;
       merged[matchIndex] = {
         ...target,
-        institution: inc.institution || target.institution,
+        institution: pickPreferredEntityName(target.institution, inc.institution),
         degree: inc.degree || target.degree,
         fieldOfStudy: inc.fieldOfStudy || target.fieldOfStudy || "",
         location: inc.location || target.location || "",
@@ -610,16 +752,14 @@ function mergeOrganizations(
   for (let idx = 0; idx < validIncoming.length; idx += 1) {
     const inc = validIncoming[idx]!;
     const matchIndex = inc.organization
-      ? merged.findIndex(
-          (item) => normalizeLookupKey(item.organization) === normalizeLookupKey(inc.organization)
-        )
+      ? merged.findIndex((item) => areEntityNamesSimilar(item.organization, inc.organization))
       : -1;
 
     if (matchIndex >= 0) {
       const target = merged[matchIndex]!;
       merged[matchIndex] = {
         ...target,
-        organization: inc.organization || target.organization,
+        organization: pickPreferredEntityName(target.organization, inc.organization),
         role: inc.role || target.role,
         location: inc.location || target.location || "",
         period: inc.period || target.period,
@@ -718,10 +858,56 @@ export function mergeInterviewPatchIntoCv(
 }
 
 /**
+ * Filters a finalized AI interview patch down to only the section keys selected by the user
+ * in the Finalize Preview checklist.
+ */
+export function filterInterviewPatchBySections(
+  patch: InterviewDraftPatch,
+  selectedSections: readonly InterviewPatchSectionKey[]
+): InterviewDraftPatch {
+  const allowed = new Set<InterviewPatchSectionKey>(selectedSections);
+  const filtered: InterviewDraftPatch = {};
+
+  if (allowed.has("profile")) {
+    if (patch.fullName !== undefined) filtered.fullName = patch.fullName;
+    if (patch.headline !== undefined) filtered.headline = patch.headline;
+  }
+  if (allowed.has("contact") && patch.contact !== undefined) {
+    filtered.contact = patch.contact;
+  }
+  if (allowed.has("summary") && patch.summary !== undefined) {
+    filtered.summary = patch.summary;
+  }
+  if (allowed.has("experiences") && patch.experiences !== undefined) {
+    filtered.experiences = patch.experiences;
+  }
+  if (allowed.has("projects") && patch.projects !== undefined) {
+    filtered.projects = patch.projects;
+  }
+  if (allowed.has("educations") && patch.educations !== undefined) {
+    filtered.educations = patch.educations;
+  }
+  if (allowed.has("organizations") && patch.organizations !== undefined) {
+    filtered.organizations = patch.organizations;
+  }
+  if (allowed.has("skills") && patch.skills !== undefined) {
+    filtered.skills = patch.skills;
+  }
+  if (allowed.has("certifications") && patch.certifications !== undefined) {
+    filtered.certifications = patch.certifications;
+  }
+
+  return filtered;
+}
+
+/**
  * Generates human-readable Indonesian summary items describing what will be filled or updated
  * when the user clicks "Terapkan ke Lembar CV".
  */
-export function summarizeInterviewPatch(patch: InterviewDraftPatch): InterviewChangeSummaryItem[] {
+export function summarizeInterviewPatch(
+  patch: InterviewDraftPatch,
+  currentDoc?: CvDocument
+): InterviewChangeSummaryItem[] {
   const items: InterviewChangeSummaryItem[] = [];
 
   const profileParts = [
@@ -729,7 +915,13 @@ export function summarizeInterviewPatch(patch: InterviewDraftPatch): InterviewCh
     patch.headline?.trim() ? `Headline: ${patch.headline.trim()}` : null,
   ].filter(Boolean);
   if (profileParts.length > 0) {
-    items.push({ section: "Identitas", detail: profileParts.join(" · ") });
+    const hasExistingProfile = Boolean(currentDoc?.fullName.trim() || currentDoc?.headline.trim());
+    items.push({
+      key: "profile",
+      section: "Identitas",
+      detail: profileParts.join(" · "),
+      status: currentDoc && !hasExistingProfile ? "baru" : "diperbarui",
+    });
   }
 
   if (patch.contact) {
@@ -741,50 +933,97 @@ export function summarizeInterviewPatch(patch: InterviewDraftPatch): InterviewCh
       sanitizeOptionalUrl(patch.contact.portfolio) ? "Portofolio" : null,
     ].filter(Boolean);
     if (filledContacts.length > 0) {
-      items.push({ section: "Kontak", detail: filledContacts.join(", ") });
+      const hasExistingContact = Boolean(
+        currentDoc &&
+        (currentDoc.contact.email.trim() ||
+          currentDoc.contact.phone.trim() ||
+          currentDoc.contact.location.trim())
+      );
+      items.push({
+        key: "contact",
+        section: "Kontak",
+        detail: filledContacts.join(", "),
+        status: currentDoc && !hasExistingContact ? "baru" : "diperbarui",
+      });
     }
   }
 
   if (patch.summary?.trim()) {
-    items.push({ section: "Ringkasan Profil", detail: "Diperbarui dari hasil wawancara" });
+    items.push({
+      key: "summary",
+      section: "Ringkasan Profil",
+      detail: `${patch.summary.trim().length} karakter dari hasil wawancara`,
+      status: currentDoc && !currentDoc.summary.trim() ? "baru" : "diperbarui",
+    });
   }
 
-  const expCount = (patch.experiences ?? []).filter((e) =>
+  const validExps = (patch.experiences ?? []).filter((e) =>
     Boolean(e.company || e.role || e.highlights.length > 0)
-  ).length;
-  if (expCount > 0) {
-    items.push({ section: "Pengalaman Kerja", detail: `${expCount} entri disusun` });
+  );
+  if (validExps.length > 0) {
+    const hasExistingExps = Boolean(currentDoc?.experiences.some(hasExperienceContent));
+    items.push({
+      key: "experiences",
+      section: "Pengalaman Kerja",
+      detail: `${validExps.length} entri disusun`,
+      status: currentDoc && !hasExistingExps ? "baru" : "diperbarui",
+    });
   }
 
-  const projCount = (patch.projects ?? []).filter((p) =>
+  const validProjs = (patch.projects ?? []).filter((p) =>
     Boolean(p.name || p.role || p.highlights.length > 0)
-  ).length;
-  if (projCount > 0) {
-    items.push({ section: "Proyek", detail: `${projCount} proyek disusun` });
+  );
+  if (validProjs.length > 0) {
+    const hasExistingProjs = Boolean((currentDoc?.projects ?? []).some(hasProjectContent));
+    items.push({
+      key: "projects",
+      section: "Proyek",
+      detail: `${validProjs.length} proyek disusun`,
+      status: currentDoc && !hasExistingProjs ? "baru" : "diperbarui",
+    });
   }
 
-  const eduCount = (patch.educations ?? []).filter((e) =>
+  const validEdus = (patch.educations ?? []).filter((e) =>
     Boolean(e.institution || e.degree || e.fieldOfStudy)
-  ).length;
-  if (eduCount > 0) {
-    items.push({ section: "Pendidikan", detail: `${eduCount} riwayat pendidikan` });
+  );
+  if (validEdus.length > 0) {
+    const hasExistingEdus = Boolean(currentDoc?.educations.some(hasEducationContent));
+    items.push({
+      key: "educations",
+      section: "Pendidikan",
+      detail: `${validEdus.length} riwayat pendidikan`,
+      status: currentDoc && !hasExistingEdus ? "baru" : "diperbarui",
+    });
   }
 
-  const orgCount = (patch.organizations ?? []).filter((o) =>
+  const validOrgs = (patch.organizations ?? []).filter((o) =>
     Boolean(o.organization || o.role || o.highlights.length > 0)
-  ).length;
-  if (orgCount > 0) {
-    items.push({ section: "Organisasi", detail: `${orgCount} entri disusun` });
+  );
+  if (validOrgs.length > 0) {
+    const hasExistingOrgs = Boolean(currentDoc?.organizations.some(hasOrganizationContent));
+    items.push({
+      key: "organizations",
+      section: "Organisasi",
+      detail: `${validOrgs.length} entri disusun`,
+      status: currentDoc && !hasExistingOrgs ? "baru" : "diperbarui",
+    });
   }
 
   if ((patch.skills ?? []).length > 0) {
-    items.push({ section: "Keahlian", detail: `${patch.skills!.length} keahlian ditambahkan` });
+    items.push({
+      key: "skills",
+      section: "Keahlian",
+      detail: `${patch.skills!.length} keahlian ditambahkan`,
+      status: currentDoc && currentDoc.skills.length === 0 ? "baru" : "diperbarui",
+    });
   }
 
   if ((patch.certifications ?? []).length > 0) {
     items.push({
+      key: "certifications",
       section: "Sertifikasi",
       detail: `${patch.certifications!.length} sertifikasi ditambahkan`,
+      status: currentDoc && currentDoc.certifications.length === 0 ? "baru" : "diperbarui",
     });
   }
 

@@ -3,11 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_CV_DRAFTS, createEmptyCvDraft } from "@/lib/cv-fixtures";
 import { useCvStore } from "@/store/cv-store";
 import { CvEditorWorkspace } from "./cv-editor-workspace";
+import { DocsHeaderBar } from "./docs-header-bar";
+
+const pushMock = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: pushMock,
+  }),
+}));
 
 describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", () => {
   const originalEnableAi = process.env.NEXT_PUBLIC_ENABLE_AI;
 
   beforeEach(() => {
+    pushMock.mockReset();
     delete process.env.NEXT_PUBLIC_ENABLE_AI;
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -812,5 +822,199 @@ describe("CvEditorWorkspace (Google Docs Single-Document Pure Harvard Editor)", 
     fireEvent.click(screen.getByRole("button", { name: /^File$/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Terjemahkan CV \(EN ↔ ID\)/i }));
     expect(screen.getByRole("alert")).toHaveTextContent(/terlebih dahulu sebelum menerjemahkan/i);
+  });
+
+  it("connects ATS diagnostics gaps to AI Co-Writer and /wawancara, and supports 1-click post-import handoffs", async () => {
+    process.env.NEXT_PUBLIC_ENABLE_AI = "true";
+
+    const weakDoc = createEmptyCvDraft({
+      id: "aksara-cv-document",
+      cvLocale: "en",
+      fullName: "Nadia Kusuma",
+      headline: "Frontend Developer",
+      contact: {
+        email: "nadia@example.com",
+        phone: "+62 812-0000-0000",
+        location: "Jakarta",
+        linkedin: "",
+        portfolio: "",
+      },
+      summary: "Frontend developer focused on web user interfaces.",
+      experiences: [
+        {
+          id: "exp-weak",
+          company: "PT Digital",
+          role: "Frontend Developer",
+          location: "Jakarta",
+          period: "2024 – Present",
+          highlights: ["Helped build frontend screens for internal tools."],
+        },
+      ],
+      skills: ["React", "TypeScript", "CSS"],
+    });
+
+    useCvStore.setState({
+      document: weakDoc,
+      jobDescription: "Frontend Engineer with React, TypeScript, GraphQL, and Docker experience",
+      history: { past: [], future: [], lastRecordedAt: 0, lastSignature: null },
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      void _init;
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/ai/rewrite") {
+        return new Response(
+          JSON.stringify({
+            source: "fallback",
+            suggestions: [
+              "Engineered responsive React and GraphQL interfaces cutting manual effort by 35%.",
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          document: weakDoc,
+          detectedLocale: "en",
+          fileType: "pdf",
+          warnings: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<CvEditorWorkspace />);
+
+    // 1. ATS drawer surfaces actionable gaps with direct AI Co-Writer trigger & /wawancara link
+    fireEvent.click(screen.getByRole("button", { name: /Skor ATS/i }));
+    const atsDialog = screen.getByRole("dialog", { name: /Panel Skor ATS/i });
+    expect(within(atsDialog).getByTestId("ats-actionable-gaps")).toBeInTheDocument();
+    expect(within(atsDialog).getByTestId("ats-open-interview-link")).toHaveAttribute(
+      "href",
+      "/wawancara"
+    );
+
+    fireEvent.click(within(atsDialog).getByTestId("ats-optimize-weak-bullet-button"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Engineered responsive React and GraphQL interfaces cutting manual effort by 35%."
+        )
+      ).toBeInTheDocument();
+    });
+    // Verify rewrite request sent locale + section + mode cleanly
+    const rewriteCall = fetchMock.mock.calls.find(([u]) => String(u) === "/api/ai/rewrite");
+    expect(rewriteCall).toBeTruthy();
+    const rewriteBody = JSON.parse(String(rewriteCall?.[1]?.body ?? "{}")) as {
+      cvLocale?: string;
+      section?: string;
+      mode?: string;
+    };
+    expect(rewriteBody.cvLocale).toBe("en");
+    expect(rewriteBody.section).toBe("experiences");
+    expect(rewriteBody.mode).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Tutup asisten AI/i }));
+
+    // 2. Post-import 1-click handoff to /wawancara (on blank sheet -> applies immediately and navigates)
+    act(() => {
+      useCvStore.setState({
+        document: createEmptyCvDraft({ id: "aksara-cv-document" }),
+      });
+    });
+    fireEvent.click(screen.getByTestId("toolbar-import-cv-button"));
+    const importDialog = screen.getByRole("dialog", { name: /Impor CV \(PDF \/ DOCX\)/i });
+    const fileInput = within(importDialog).getByTestId("cv-import-file-input");
+    const pdfFile = new File(["%PDF-1.4\n%%EOF"], "Nadia-CV.pdf", { type: "application/pdf" });
+    fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(within(importDialog).getByTestId("import-post-handoff")).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(importDialog).getByTestId("import-apply-open-ats"));
+    expect(useCvStore.getState().document.fullName).toBe("Nadia Kusuma");
+    expect(screen.getByRole("dialog", { name: /Panel Skor ATS/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Tutup panel skor ATS/i }));
+
+    // 3. Post-import 1-click handoff to /wawancara (on blank sheet -> applies and routes)
+    act(() => {
+      useCvStore.setState({
+        document: createEmptyCvDraft({ id: "aksara-cv-document" }),
+      });
+    });
+    fireEvent.click(screen.getByTestId("toolbar-import-cv-button"));
+    const importDialog2 = screen.getByRole("dialog", { name: /Impor CV \(PDF \/ DOCX\)/i });
+    fireEvent.change(within(importDialog2).getByTestId("cv-import-file-input"), {
+      target: { files: [pdfFile] },
+    });
+
+    await waitFor(() => {
+      expect(within(importDialog2).getByTestId("import-post-handoff")).toBeInTheDocument();
+    });
+
+    fireEvent.click(within(importDialog2).getByTestId("import-apply-open-interview"));
+    expect(useCvStore.getState().document.fullName).toBe("Nadia Kusuma");
+    expect(pushMock).toHaveBeenCalledWith("/wawancara");
+  });
+
+  it("renders remaining A4 lines inside the desktop and mobile page capsules", () => {
+    const noop = () => {};
+    render(
+      <DocsHeaderBar
+        document={structuredClone(SAMPLE_CV_DRAFTS[0]!)}
+        atsScore={86}
+        pageCount={1}
+        pageBudget={{
+          pageCount: 1,
+          remainingHeightPx: 204,
+          approxLinesRemaining: 12,
+          fillPercent: 80,
+        }}
+        canUndo={false}
+        canRedo={false}
+        zoom={{
+          mode: "fit",
+          fitZoom: 1,
+          zoomPercent: 100,
+          canZoomIn: true,
+          canZoomOut: true,
+          onZoomIn: noop,
+          onZoomOut: noop,
+          onSelectPreset: noop,
+          onSelectFit: noop,
+        }}
+        onPreviewSample={noop}
+        onRequestResetBlank={noop}
+        onRequestLocaleSwitch={noop}
+        onToggleSection={noop}
+        onMoveSection={noop}
+        onResetSectionOrder={noop}
+        onUndo={noop}
+        onRedo={noop}
+        onOpenAtsDrawer={noop}
+        onExportJson={() => "{}"}
+        onImportJsonContent={noop}
+        onOpenImportCvModal={noop}
+        onOpenTranslateModal={noop}
+        onError={noop}
+      />
+    );
+
+    const desktopCapsule = screen.getByTestId("a4-page-capsule");
+    expect(within(desktopCapsule).getByTestId("a4-page-count-badge")).toHaveTextContent(
+      "1 Hal. A4"
+    );
+    expect(within(desktopCapsule).getByTestId("a4-page-headroom")).toHaveTextContent(
+      "Sisa ~12 brs"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Buka menu editor" }));
+    const mobileCapsule = screen.getByTestId("mobile-a4-page-capsule");
+    expect(mobileCapsule).toHaveTextContent("1 Hal. A4");
+    expect(mobileCapsule).toHaveTextContent("Sisa ~12 brs");
   });
 });

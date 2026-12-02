@@ -9,9 +9,15 @@ import {
   type ImportCvFileType,
 } from "@/lib/ai-import";
 import { escapeXmlTagContent, interviewDraftPatchSchema } from "@/lib/ai-interview";
+import {
+  buildRateLimitResponse,
+  classifyUpstreamAiError,
+  createAiRouteRateLimiter,
+  isContentLengthOverCap,
+  logAiRouteTelemetry,
+} from "@/lib/ai-route-guard";
 import { hasMeaningfulCvContent, type CvLocale } from "@/lib/cv-schema";
-import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
-import { getClientIp } from "@/lib/request-ip";
+import { callGeminiStructuredJson, DEFAULT_GEMINI_MODEL } from "@/lib/gemini-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -19,34 +25,19 @@ export const maxDuration = 60;
 const MAX_MULTIPART_BODY_BYTES = MAX_IMPORT_CV_BYTES + 256 * 1024;
 const MAX_DOCX_RAW_TEXT_CHARS = 32_000;
 const GEMINI_IMPORT_TIMEOUT_MS = 55_000;
-const DEFAULT_IMPORT_MODEL = "gemini-4-hydrogen";
 
-const perIpLimiter = createSlidingWindowRateLimiter({
-  limit: 20,
+const importRateLimiter = createAiRouteRateLimiter({
+  ipLimit: 20,
+  globalLimit: 120,
   windowMs: 10 * 60_000,
-});
-
-const globalBurstLimiter = createSlidingWindowRateLimiter({
-  limit: 120,
-  windowMs: 10 * 60_000,
+  keyPrefix: "import-cv",
 });
 
 /**
  * Resets in-memory import rate limiters (intended for deterministic integration tests).
  */
 export function resetImportCvRateLimiter(): void {
-  perIpLimiter.reset();
-  globalBurstLimiter.reset();
-}
-
-class UpstreamHttpError extends Error {
-  readonly status: number;
-
-  constructor(status: number) {
-    super(`Gemini HTTP ${status}`);
-    this.name = "UpstreamHttpError";
-    this.status = status;
-  }
+  importRateLimiter.reset();
 }
 
 function logImportTelemetry(params: {
@@ -57,12 +48,7 @@ function logImportTelemetry(params: {
   rateLimited: boolean;
   upstreamStatus?: number;
 }): void {
-  console.info(
-    JSON.stringify({
-      route: "/api/ai/import-cv",
-      ...params,
-    })
-  );
+  logAiRouteTelemetry("/api/ai/import-cv", params);
 }
 
 const IMPORT_CV_RESPONSE_SCHEMA = {
@@ -203,27 +189,6 @@ function buildImportPrompt(fileType: ImportCvFileType, docxXmlText?: string): st
   }
 
   return instructions.join("\n");
-}
-
-function buildGenerationConfig(modelName: string): Record<string, unknown> {
-  const generationConfig: Record<string, unknown> = {
-    responseMimeType: "application/json",
-    responseSchema: IMPORT_CV_RESPONSE_SCHEMA,
-  };
-
-  if (/^gemini-4/i.test(modelName)) {
-    generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
-  } else if (/^gemini-3/i.test(modelName)) {
-    const isPro = /pro/i.test(modelName);
-    generationConfig.thinkingConfig = { thinkingLevel: isPro ? "LOW" : "MINIMAL" };
-  } else if (/^gemini-2\.5/i.test(modelName)) {
-    generationConfig.temperature = 0.1;
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
-  } else {
-    generationConfig.temperature = 0.1;
-  }
-
-  return generationConfig;
 }
 
 function clampString(value: unknown, maxLen: number): string {
@@ -376,59 +341,6 @@ function normalizeModelImportOutput(raw: unknown): {
   return { detectedLocale, warnings, patch };
 }
 
-async function callGeminiImportParser(params: {
-  apiKey: string;
-  modelName: string;
-  parts: Array<Record<string, unknown>>;
-  signal: AbortSignal;
-}): Promise<unknown> {
-  const { apiKey, modelName, parts, signal } = params;
-  const controller = new AbortController();
-  const onParentAbort = () => controller.abort();
-  if (signal.aborted) {
-    controller.abort();
-  } else {
-    signal.addEventListener("abort", onParentAbort, { once: true });
-  }
-  const timer = setTimeout(() => controller.abort(), GEMINI_IMPORT_TIMEOUT_MS);
-
-  try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      modelName
-    )}:generateContent`;
-
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: buildGenerationConfig(modelName),
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      throw new UpstreamHttpError(response.status);
-    }
-
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      throw new Error("Empty Gemini response");
-    }
-
-    return JSON.parse(rawText) as unknown;
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener("abort", onParentAbort);
-  }
-}
-
 /**
  * Extracts a structured Pure Harvard CvDocument from an uploaded .pdf (native multimodal)
  * or .docx (mammoth server extraction) file using Google Gemini (default: gemini-4-hydrogen).
@@ -438,12 +350,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   let fileTypeLabel: ImportCvFileType | "unknown" = "unknown";
   let fileBytes = 0;
 
-  const clientIp = getClientIp(request);
-  const ipLimit = perIpLimiter.check(clientIp);
-  const globalLimit = globalBurstLimiter.check("__global__");
-
-  if (!ipLimit.allowed || !globalLimit.allowed) {
-    const retryAfter = Math.max(ipLimit.retryAfterSeconds, globalLimit.retryAfterSeconds, 1);
+  const limitCheck = importRateLimiter.check(request);
+  if (!limitCheck.allowed) {
     logImportTelemetry({
       fileType: fileTypeLabel,
       bytes: fileBytes,
@@ -451,37 +359,27 @@ export async function POST(request: Request): Promise<NextResponse> {
       durationMs: Date.now() - startedAt,
       rateLimited: true,
     });
-    return NextResponse.json(
-      {
-        error:
-          "Batas sementara fitur Impor CV tercapai. Silakan tunggu beberapa menit lalu coba lagi.",
-      },
-      {
-        status: 429,
-        headers: { "Retry-After": String(retryAfter) },
-      }
+    return buildRateLimitResponse(
+      "Batas sementara fitur Impor CV tercapai. Silakan tunggu beberapa menit lalu coba lagi.",
+      limitCheck.retryAfterSeconds
     );
   }
 
-  const contentLengthHeader = request.headers.get("content-length");
-  if (contentLengthHeader) {
-    const parsedLength = Number(contentLengthHeader);
-    if (Number.isFinite(parsedLength) && parsedLength > MAX_MULTIPART_BODY_BYTES) {
-      logImportTelemetry({
-        fileType: fileTypeLabel,
-        bytes: parsedLength,
-        status: 413,
-        durationMs: Date.now() - startedAt,
-        rateLimited: false,
-      });
-      return NextResponse.json(
-        {
-          error:
-            "Ukuran file melebihi batas maksimal 4 MB. Silakan kompres file CV Anda terlebih dahulu.",
-        },
-        { status: 413 }
-      );
-    }
+  if (isContentLengthOverCap(request, MAX_MULTIPART_BODY_BYTES)) {
+    logImportTelemetry({
+      fileType: fileTypeLabel,
+      bytes: Number(request.headers.get("content-length") ?? "0") || 0,
+      status: 413,
+      durationMs: Date.now() - startedAt,
+      rateLimited: false,
+    });
+    return NextResponse.json(
+      {
+        error:
+          "Ukuran file melebihi batas maksimal 4 MB. Silakan kompres file CV Anda terlebih dahulu.",
+      },
+      { status: 413 }
+    );
   }
 
   let formData: FormData;
@@ -685,13 +583,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
   }
 
-  const modelName = process.env.AI_MODEL_NAME?.trim() || DEFAULT_IMPORT_MODEL;
+  const modelName = process.env.AI_MODEL_NAME?.trim() || DEFAULT_GEMINI_MODEL;
 
   try {
-    const rawModelJson = await callGeminiImportParser({
+    const rawModelJson = await callGeminiStructuredJson({
       apiKey: serverKey,
       modelName,
       parts: geminiParts,
+      responseSchema: IMPORT_CV_RESPONSE_SCHEMA,
+      thinkingMode: "low",
+      legacyTemperature: 0.1,
+      timeoutMs: GEMINI_IMPORT_TIMEOUT_MS,
       signal: request.signal,
     });
 
@@ -736,29 +638,26 @@ export async function POST(request: Request): Promise<NextResponse> {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
-    const isAbort = error instanceof Error && error.name === "AbortError";
-    const upstreamStatus = error instanceof UpstreamHttpError ? error.status : undefined;
-    const isUpstreamQuota = upstreamStatus === 429;
-    const status = isAbort ? 504 : isUpstreamQuota ? 429 : 502;
+    const classified = classifyUpstreamAiError(error);
     logImportTelemetry({
       fileType: fileTypeLabel,
       bytes: fileBytes,
-      status,
+      status: classified.status,
       durationMs: Date.now() - startedAt,
-      rateLimited: isUpstreamQuota,
-      ...(upstreamStatus !== undefined ? { upstreamStatus } : {}),
+      rateLimited: classified.isUpstreamQuota,
+      upstreamStatus: classified.upstreamStatus,
     });
     return NextResponse.json(
       {
-        error: isAbort
+        error: classified.isAbort
           ? "Analisis file CV membutuhkan waktu terlalu lama. Silakan klik Coba Lagi."
-          : isUpstreamQuota
+          : classified.isUpstreamQuota
             ? "Kuota sementara layanan Impor CV AI sedang penuh. Silakan tunggu sebentar lalu klik Coba Lagi."
             : "Layanan Impor CV AI sedang sibuk atau mengalami gangguan sementara. Silakan klik Coba Lagi.",
       },
       {
-        status,
-        ...(isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
+        status: classified.status,
+        ...(classified.isUpstreamQuota ? { headers: { "Retry-After": "60" } } : {}),
       }
     );
   }

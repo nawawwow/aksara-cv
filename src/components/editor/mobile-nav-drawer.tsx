@@ -29,6 +29,7 @@ import {
   type CvLocale,
   type CvSectionKey,
 } from "@/lib/cv-schema";
+import { formatPageBudgetTitle, type A4PageBudget } from "./use-a4-pagination";
 import type { ZoomMode } from "./use-canvas-zoom";
 import { useDialogA11y } from "./use-dialog-a11y";
 
@@ -48,6 +49,7 @@ export interface MobileNavDrawerProps {
   open: boolean;
   document: CvDocument;
   pageCount: number;
+  pageBudget?: A4PageBudget;
   canUndo: boolean;
   canRedo: boolean;
   zoom: EditorZoomControlState;
@@ -74,6 +76,7 @@ export function MobileNavDrawer({
   open,
   document,
   pageCount,
+  pageBudget,
   canUndo,
   canRedo,
   zoom,
@@ -137,16 +140,49 @@ export function MobileNavDrawer({
         {/* Scrollable Menu Body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
           {/* Page Count + Locale */}
-          <div className="flex items-center justify-between gap-2 rounded-md border border-outline bg-neutral p-2.5">
-            <span
-              className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
-                pageCount > 1
-                  ? "border-warning/40 bg-warning/10 text-warning"
-                  : "border-outline bg-surface text-secondary"
-              }`}
-            >
-              {pageCount} Hal. A4
-            </span>
+          <div className="flex items-center justify-between gap-2 rounded-md border border-outline bg-neutral px-2 py-2">
+            {(() => {
+              const isTightPage =
+                pageCount === 1 &&
+                pageBudget !== undefined &&
+                pageBudget.fillPercent >= 80 &&
+                pageBudget.approxLinesRemaining <= 5;
+              const isWarningCapsule = pageCount > 1 || isTightPage;
+              const badgeTitle = pageBudget
+                ? formatPageBudgetTitle(pageBudget)
+                : `${pageCount} Hal. A4`;
+              return (
+                <span
+                  data-testid="mobile-a4-page-capsule"
+                  title={badgeTitle}
+                  aria-label={badgeTitle}
+                  className={`inline-flex min-w-0 items-center gap-1.5 rounded-full border px-2 py-1 font-mono text-[10.5px] font-medium whitespace-nowrap ${
+                    isWarningCapsule
+                      ? "border-warning/40 bg-warning/10 text-warning"
+                      : "border-outline bg-surface text-secondary"
+                  }`}
+                >
+                  <span>{pageCount} Hal. A4</span>
+                  {pageBudget && pageBudget.fillPercent > 0 ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={`h-3 w-px shrink-0 ${
+                          isWarningCapsule ? "bg-warning/35" : "bg-outline"
+                        }`}
+                      />
+                      <span
+                        className={`tabular-metric ${isTightPage ? "font-semibold text-warning" : ""}`}
+                      >
+                        {pageBudget.approxLinesRemaining <= 0
+                          ? "Penuh"
+                          : `Sisa ~${pageBudget.approxLinesRemaining} brs`}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+              );
+            })()}
 
             <div
               role="group"

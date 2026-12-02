@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyCvDraft, SAMPLE_CV_DRAFTS } from "./cv-fixtures";
 import {
+  areEntityNamesSimilar,
   buildAtsRubricPromptBlock,
   buildCvContextSummary,
   escapeXmlTagContent,
+  filterInterviewPatchBySections,
+  formatTranscriptForPrompt,
   getMessageBubbles,
   interviewFinalizeResponseSchema,
   interviewRequestSchema,
@@ -11,6 +14,7 @@ import {
   MAX_INTERVIEW_MESSAGES,
   MAX_PROBES_PER_TOPIC,
   mergeInterviewPatchIntoCv,
+  normalizeEntityLookupKey,
   summarizeInterviewPatch,
   type InterviewDraftPatch,
 } from "./ai-interview";
@@ -234,5 +238,139 @@ describe("ai-interview domain helpers", () => {
       messages: tooMany,
     });
     expect(result.success).toBe(false);
+  });
+
+  it("fuzzy-deduplicates companies, projects, educations, and organizations across punctuation, prefixes, and subtitles", () => {
+    expect(normalizeEntityLookupKey("PT. Falah Teknologi Nusantara Tbk")).toBe(
+      "falah teknologi nusantara"
+    );
+    expect(normalizeEntityLookupKey("AksaraCV — Pure Harvard Editor")).toBe("aksaracv");
+    expect(areEntityNamesSimilar("PT Falah", "PT. Falah Teknologi Nusantara")).toBe(true);
+    expect(areEntityNamesSimilar("AksaraCV", "AksaraCV — Pure Harvard ATS Editor")).toBe(true);
+    expect(areEntityNamesSimilar("Himpunan Mahasiswa (HMIF)", "Himpunan Mahasiswa")).toBe(true);
+    expect(areEntityNamesSimilar("PT Bintang Awan", "PT Bintang Timur")).toBe(false);
+    expect(areEntityNamesSimilar("Java", "JavaScript")).toBe(false);
+
+    const existing = createEmptyCvDraft();
+    existing.experiences = [
+      {
+        id: "exp-1",
+        company: "PT. Falah Teknologi Nusantara",
+        role: "Software Engineer",
+        location: "Jakarta",
+        period: "2023 – Sekarang",
+        highlights: ["Membangun layanan API inti."],
+      },
+    ];
+    existing.projects = [
+      {
+        id: "proj-1",
+        name: "AksaraCV — Pure Harvard Editor",
+        role: "Creator",
+        context: "Open Source",
+        period: "2025",
+        highlights: ["Merancang kanvas editor A4 1:1."],
+      },
+    ];
+    existing.organizations = [
+      {
+        id: "org-1",
+        organization: "Himpunan Mahasiswa Informatika (HMIF)",
+        role: "Ketua Divisi",
+        location: "Bandung",
+        period: "2021 – 2022",
+        highlights: ["Mengkoordinasikan 40 anggota aktif."],
+      },
+    ];
+
+    const patch: InterviewDraftPatch = {
+      experiences: [
+        {
+          company: "PT Falah",
+          role: "Senior Software Engineer",
+          location: "Jakarta",
+          period: "2023 – Sekarang",
+          highlights: ["Memangkas latensi p95 sebesar 38%."],
+        },
+      ],
+      projects: [
+        {
+          name: "AksaraCV",
+          role: "Creator & Maintainer",
+          context: "Open Source",
+          period: "2025",
+          highlights: ["Menambahkan ekspor PDF vektor bebas loss."],
+        },
+      ],
+      organizations: [
+        {
+          organization: "Himpunan Mahasiswa Informatika",
+          role: "Ketua Umum",
+          location: "Bandung",
+          period: "2021 – 2022",
+          highlights: ["Menyelenggarakan 6 workshop nasional untuk 300 peserta."],
+        },
+      ],
+    };
+
+    const merged = mergeInterviewPatchIntoCv(existing, patch);
+    expect(merged.experiences).toHaveLength(1);
+    expect(merged.experiences[0]?.company).toBe("PT. Falah Teknologi Nusantara");
+    expect(merged.experiences[0]?.highlights).toHaveLength(2);
+    expect(merged.projects).toHaveLength(1);
+    expect(merged.projects[0]?.name).toBe("AksaraCV — Pure Harvard Editor");
+    expect(merged.projects[0]?.highlights).toHaveLength(2);
+    expect(merged.organizations).toHaveLength(1);
+    expect(merged.organizations[0]?.organization).toBe("Himpunan Mahasiswa Informatika (HMIF)");
+    expect(merged.organizations[0]?.highlights).toHaveLength(2);
+  });
+
+  it("filters interview patch sections selectively and compacts very long transcripts cleanly", () => {
+    const patch: InterviewDraftPatch = {
+      fullName: "Nadia Putri",
+      headline: "Product Designer",
+      summary: "Product Designer berpengalaman 4 tahun di produk SaaS B2B.",
+      skills: ["Figma", "Design Systems"],
+    };
+
+    const blank = createEmptyCvDraft();
+    const summary = summarizeInterviewPatch(patch, blank);
+    expect(summary.map((s) => `${s.key}:${s.status}`)).toEqual([
+      "profile:baru",
+      "summary:baru",
+      "skills:baru",
+    ]);
+
+    const filtered = filterInterviewPatchBySections(patch, ["profile", "summary"]);
+    expect(filtered.fullName).toBe("Nadia Putri");
+    expect(filtered.summary).toContain("Product Designer");
+    expect(filtered.skills).toBeUndefined();
+
+    const longMessages = Array.from({ length: 30 }, (_, idx) => ({
+      role: idx % 2 === 0 ? ("assistant" as const) : ("user" as const),
+      content:
+        idx === 1
+          ? "Fakta penting awal: saya bekerja di PT Falah selama 3 tahun dengan tim 12 orang."
+          : `Pesan ke-${idx + 1} dengan konteks percakapan panjang untuk pengujian kompresi transkrip.`,
+    }));
+
+    const turnXml = formatTranscriptForPrompt(longMessages, { mode: "turn" });
+    expect(turnXml).toContain('<earlier_conversation_digest omitted_verbatim_count="10">');
+    expect(turnXml).toContain('<turn index="30"');
+    expect(turnXml).toContain("PT Falah");
+
+    const finalizeXml = formatTranscriptForPrompt(
+      Array.from({ length: 50 }, (_, idx) => ({
+        role: idx % 2 === 0 ? ("assistant" as const) : ("user" as const),
+        content:
+          idx === 1
+            ? "Detail panjang user di awal sesi: " + "angka-nyata-123 ".repeat(25)
+            : `Pesan finalize ke-${idx + 1}`,
+      })),
+      { mode: "finalize" }
+    );
+    expect(finalizeXml).toContain("<earlier_conversation_digest");
+    // Finalize mode must never truncate earlier user facts
+    expect(finalizeXml).toContain("angka-nyata-123 ".repeat(25).trim());
   });
 });

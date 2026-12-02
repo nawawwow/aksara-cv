@@ -63,6 +63,15 @@ export const INDONESIAN_ACTION_VERBS = [
   "mencapai",
   "mengevaluasi",
   "menyelesaikan",
+  "mendirikan",
+  "merintis",
+  "memelihara",
+  "menghilangkan",
+  "mengarahkan",
+  "memproses",
+  "menyurvei",
+  "membimbing",
+  "meraih",
 ] as const;
 
 export const ENGLISH_ACTION_VERBS = [
@@ -94,9 +103,48 @@ export const ENGLISH_ACTION_VERBS = [
   "created",
   "architected",
   "coordinated",
+  "directed",
+  "founded",
+  "chaired",
+  "steered",
+  "eliminated",
+  "enabled",
+  "pioneered",
+  "authored",
+  "shipped",
+  "scaled",
+  "conducted",
+  "maintained",
+  "resolved",
+  "completed",
+  "earned",
 ] as const;
 
+const ALL_ACTION_VERBS_SET = new Set<string>([...INDONESIAN_ACTION_VERBS, ...ENGLISH_ACTION_VERBS]);
+
+/** Optional single leading adverb/modifier allowed immediately before a strong action verb. */
+const ALLOWED_LEADING_ADVERBS = new Set([
+  "successfully",
+  "independently",
+  "proactively",
+  "collaboratively",
+  "consistently",
+  "actively",
+  "jointly",
+  "directly",
+  "solely",
+  "rapidly",
+  "berhasil",
+  "secara",
+  "aktif",
+  "langsung",
+]);
+
+const PASSIVE_OR_WEAK_PREFIX_REGEX =
+  /^(?:responsible\s+for|helped|assisted|worked\s+on|was\s+|were\s+|tasked\s+with|involved\s+in|participated\s+in|bertanggung\s+jawab|membantu|melakukan|menyediakan|terlibat\s+dalam|ditugaskan|dipercaya\s+untuk)\b/i;
+
 const STOPWORDS = new Set([
+  // Indonesian general & JD filler stopwords
   "dan",
   "atau",
   "yang",
@@ -127,10 +175,18 @@ const STOPWORDS = new Set([
   "memiliki",
   "pengalaman",
   "minimal",
+  "maksimal",
   "tahun",
   "bidang",
   "membangun",
+  "mengembangkan",
+  "merancang",
+  "memelihara",
+  "memastikan",
+  "berkolaborasi",
   "bekerja",
+  "bersama",
+  "lintas",
   "tim",
   "secara",
   "baik",
@@ -140,9 +196,51 @@ const STOPWORDS = new Set([
   "kualifikasi",
   "tanggung",
   "jawab",
+  "perusahaan",
+  "kandidat",
+  "pelamar",
+  "mampu",
+  "terbiasa",
+  "bersedia",
+  "diutamakan",
+  "disukai",
+  "posisi",
+  "lowongan",
+  "deskripsi",
+  "syarat",
+  "persyaratan",
+  "pekerjaan",
+  "kerja",
+  "penempatan",
+  "aplikasi",
+  "sistem",
+  "produk",
+  "layanan",
+  "solusi",
+  "berbasis",
+  "terkait",
+  "lainnya",
+  "seperti",
+  "melalui",
+  "kami",
+  "anda",
+  "kita",
+  // English general & JD filler stopwords
   "the",
   "and",
   "or",
+  "in",
+  "of",
+  "on",
+  "at",
+  "to",
+  "by",
+  "as",
+  "an",
+  "is",
+  "be",
+  "we",
+  "us",
   "for",
   "with",
   "from",
@@ -153,52 +251,276 @@ const STOPWORDS = new Set([
   "will",
   "have",
   "has",
-  "experience",
-  "required",
-  "preferred",
-  "looking",
-  "strong",
-  "skills",
-  "using",
+  "had",
+  "our",
+  "your",
+  "their",
+  "who",
+  "what",
+  "how",
+  "can",
+  "may",
+  "must",
+  "should",
+  "about",
+  "across",
+  "within",
+  "through",
+  "between",
+  "during",
+  "before",
+  "after",
+  "over",
+  "under",
   "into",
+  "onto",
+  "experience",
+  "experienced",
+  "skilled",
+  "required",
+  "requirements",
+  "requirement",
+  "preferred",
+  "qualifications",
+  "qualification",
+  "responsibilities",
+  "responsibility",
+  "looking",
+  "seeking",
+  "strong",
+  "solid",
+  "good",
+  "great",
+  "excellent",
+  "bonus",
+  "plus",
+  "hybrid",
+  "remote",
+  "onsite",
+  "candidate",
+  "candidates",
+  "skills",
+  "skill",
+  "using",
   "able",
+  "ability",
+  "familiar",
+  "familiarity",
+  "knowledge",
+  "understanding",
+  "proficient",
+  "proficiency",
   "work",
+  "working",
   "team",
+  "teams",
   "years",
+  "year",
   "role",
+  "position",
+  "job",
+  "company",
+  "join",
+  "opportunity",
+  "build",
+  "building",
+  "develop",
+  "developing",
+  "maintain",
+  "maintaining",
+  "ensure",
+  "ensuring",
+  "collaborate",
+  "collaborating",
+  "design",
+  "designing",
+  "create",
+  "creating",
+  "write",
+  "writing",
+  "deliver",
+  "delivering",
+  "improve",
+  "improving",
+  "drive",
+  "own",
+  "help",
+  "support",
+  "closely",
+  "cross",
+  "functional",
+  "fast",
+  "paced",
+  "environment",
+  "high",
+  "quality",
+  "modern",
+  "best",
+  "practices",
+  "solutions",
+  "systems",
+  "applications",
+  "application",
+  "products",
+  "product",
+  "services",
+  "service",
+  "platform",
+  "platforms",
+  "based",
+  "related",
+  "including",
+  "such",
+  "well",
+  "also",
+  "etc",
+  "new",
+  "all",
+  "any",
+  "more",
+  "most",
+  "other",
+  "full",
+  "time",
+  "part",
+  "salary",
+  "benefits",
 ]);
 
+/** Curated high-signal multi-word technical phrases extracted alongside single tokens. */
+const KNOWN_TECHNICAL_BIGRAMS = new Set([
+  "machine learning",
+  "deep learning",
+  "natural language",
+  "computer vision",
+  "data science",
+  "data engineering",
+  "data analysis",
+  "data warehouse",
+  "data structures",
+  "rest api",
+  "restful api",
+  "graphql api",
+  "tailwind css",
+  "unit testing",
+  "integration testing",
+  "automated testing",
+  "test automation",
+  "design system",
+  "design systems",
+  "state management",
+  "version control",
+  "cloud computing",
+  "distributed systems",
+  "system design",
+  "clean architecture",
+  "event driven",
+  "web performance",
+  "core web",
+  "project management",
+  "product management",
+  "agile scrum",
+  "continuous integration",
+  "continuous deployment",
+  "continuous delivery",
+  "google cloud",
+  "amazon web",
+  "azure devops",
+  "react native",
+  "sql server",
+  "power bi",
+  "looker studio",
+  "apache kafka",
+  "apache spark",
+  "spring boot",
+  "github actions",
+  "gitlab ci",
+  "prompt engineering",
+]);
+
+/** Protected slash-delimited technical compounds preserved intact before clause splitting. */
+const SLASH_COMPOUND_REGEX = /\b(?:CI\/CD|UI\/UX|TCP\/IP|HTML\/CSS|C\/C\+\+|PL\/SQL)\b/gi;
+
 const METRIC_REGEX =
-  /(\d+([.,]\d+)?\s*(%|persen|x|kali|ribu|juta|miliar|tahun|bulan|minggu|hari|ms|fps|\+)?|rp\s*\d+|\$\s*\d+)/gi;
+  /(\d+([.,]\d+)?\s*(%|persen|x|kali|ribu|juta|miliar|tahun|bulan|minggu|hari|ms|s\b|fps|k\b|\+)?|rp\s*\d+|\$\s*\d+)/gi;
 const EMAIL_REGEX = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
 const PHONE_REGEX = /(?:\+62|62|0)[\s-]?\d[\d\s-]{6,14}\d/;
 
+const VERSION_OR_PRODUCT_NUMBER_REGEX =
+  /\b(?:react|next\.?js|vue(?:\.?js)?|angular|svelte|nuxt|node(?:\.?js)?|python|java|jdk|php|ruby|rust|go|golang|\.net(?:\s*core)?|dotnet|typescript|tailwind(?:\s+css)?|bootstrap|zod|zustand|vitest|playwright|webpack|vite|postgres(?:ql)?|mysql|mariadb|mongodb|redis|sqlite|oracle|docker|kubernetes|k8s|x-plane|unity|unreal(?:\s+engine)?|godot|blender|figma|photoshop|excel|office|windows|macos|ubuntu|debian|ios|android|directx|opengl|vulkan|webgl|http|tls|ssl|oauth|wcag|iso|ieee|rfc|pci\s*dss|soc|gdpr|sap|ecmascript|html|css|gemini|gpt|claude|llama|qwen|deepseek|mistral|cuda)\s*[-/]?\s*v?\d+(?:[._]\d+)*\b/gi;
+
+const COMPACT_TECH_NUMBER_REGEX =
+  /\b(?:win32|win64|web3|web2|html5|css3|es6|es20\d{2}|ipv4|ipv6|utf-?8|sha-?256|sha-?512|aes-?256|h\.?264|h\.?265|b2b|b2c|c2c|s1|s2|s3|d3|d4|2d|3d|32-?bit|64-?bit|x64|x86|arm64|v\d+(?:\.\d+)*)\b/gi;
+
 /**
- * Extracts normalized, deduplicated domain/technical keywords from a job description.
+ * Extracts normalized, deduplicated domain/technical keywords (including high-signal
+ * 2-word technical bigrams alongside single tokens) from a job description.
  */
 export function extractKeywordsFromJobDescription(jobDescription: string): string[] {
   const trimmed = jobDescription.trim();
   if (!trimmed) return [];
 
-  const rawTokens = trimmed.split(/[\s,;/|()[\]{}]+/);
   const seen = new Set<string>();
-  const keywords: string[] = [];
+  const bigrams: string[] = [];
+  const singles: string[] = [];
 
-  for (const token of rawTokens) {
-    const cleaned = token.replace(/^[.,:;!?'"`]+|[.,:;!?'"`]+$/g, "");
-    if (cleaned.length < 2) continue;
+  // Preserve known slash compounds like CI/CD & UI/UX before splitting clauses on '/'
+  const protectedSlashTokens: string[] = [];
+  const protectedText = trimmed.replace(SLASH_COMPOUND_REGEX, (match) => {
+    const idx = protectedSlashTokens.push(match) - 1;
+    return ` __SLASH_${idx}__ `;
+  });
 
-    const lower = cleaned.toLowerCase();
-    if (STOPWORDS.has(lower)) continue;
-    if (/^\d+$/.test(lower)) continue;
+  const restoreToken = (token: string): string =>
+    token.replace(/__SLASH_(\d+)__/g, (_, i: string) => protectedSlashTokens[Number(i)] ?? "");
 
-    if (!seen.has(lower)) {
-      seen.add(lower);
-      keywords.push(cleaned);
+  const clauses = protectedText.split(/[,;/|()[\]{}\n]+/);
+
+  for (const clause of clauses) {
+    const words = clause
+      .trim()
+      .split(/\s+/)
+      .map((raw) => restoreToken(raw).replace(/^[.,:;!?'"`]+|[.,:;!?'"`]+$/g, ""))
+      .filter((w) => w.length >= 2);
+
+    // 1. Detect high-signal 2-word technical bigrams within the same clause
+    for (let i = 0; i < words.length - 1; i += 1) {
+      const w1 = words[i]!;
+      const w2 = words[i + 1]!;
+      const l1 = w1.toLowerCase();
+      const l2 = w2.toLowerCase();
+      if (STOPWORDS.has(l1) || STOPWORDS.has(l2)) continue;
+      if (/^\d+$/.test(l1) || /^\d+$/.test(l2)) continue;
+
+      const phrase = `${w1} ${w2}`;
+      const phraseLower = `${l1} ${l2}`;
+      const isKnownBigram = KNOWN_TECHNICAL_BIGRAMS.has(phraseLower);
+      const bothProperTechnical =
+        /^[A-Z]/.test(w1) && /^[A-Z]/.test(w2) && (w1.length >= 3 || w2.length >= 3);
+
+      if ((isKnownBigram || bothProperTechnical) && !seen.has(phraseLower)) {
+        seen.add(phraseLower);
+        bigrams.push(phrase);
+      }
+    }
+
+    // 2. Extract single domain/technical tokens
+    for (const word of words) {
+      const lower = word.toLowerCase();
+      if (STOPWORDS.has(lower)) continue;
+      if (/^\d+$/.test(lower)) continue;
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        singles.push(word);
+      }
     }
   }
 
-  return keywords.slice(0, 30);
+  // Interleave/prioritize bigrams first while ensuring single tokens fit comfortably within cap
+  const maxBigrams = Math.min(bigrams.length, 10);
+  const selectedBigrams = bigrams.slice(0, maxBigrams);
+  const remainingSlots = 30 - selectedBigrams.length;
+  return [...selectedBigrams, ...singles.slice(0, remainingSlots)];
 }
 
 function flattenCvToText(doc: CvDocument): string {
@@ -258,6 +580,30 @@ function extractLinesFromRawText(rawText: string): string[] {
     .filter((line) => line.length >= 12);
 }
 
+/**
+ * Checks whether a single highlight bullet genuinely leads with a strong active verb
+ * (allowing at most one optional leading adverb/modifier and rejecting passive/weak starters).
+ */
+export function startsWithActionVerb(line: string): boolean {
+  const normalized = line
+    .replace(/^[\s•●▪◦\-–—*]+/, "")
+    .trim()
+    .toLowerCase();
+  if (!normalized) return false;
+  if (PASSIVE_OR_WEAK_PREFIX_REGEX.test(normalized)) return false;
+
+  const tokens = normalized.split(/[\s,;:()]+/).filter(Boolean);
+  const first = tokens[0]?.replace(/^co-/, "") ?? "";
+  if (ALL_ACTION_VERBS_SET.has(first)) return true;
+
+  if (tokens.length >= 2 && ALLOWED_LEADING_ADVERBS.has(tokens[0]!)) {
+    const second = tokens[1]!.replace(/^co-/, "");
+    if (ALL_ACTION_VERBS_SET.has(second)) return true;
+  }
+
+  return false;
+}
+
 function scoreActionVerbs(
   lines: string[],
   fullTextLower: string,
@@ -267,10 +613,7 @@ function scoreActionVerbs(
   if (lines.length > 0) {
     let matchedLines = 0;
     for (const line of lines) {
-      const lower = line.toLowerCase();
-      if (
-        allVerbs.some((verb) => lower.startsWith(verb) || new RegExp(`\\b${verb}\\b`).test(lower))
-      ) {
+      if (startsWithActionVerb(line)) {
         matchedLines += 1;
       }
     }
@@ -284,11 +627,21 @@ function scoreActionVerbs(
   return Math.min(15, hits * 3);
 }
 
-function stripNonMetricNumbers(text: string): string {
+/**
+ * Strips non-metric numbers (phones, emails, year ranges, standalone calendar years,
+ * software/framework versions like React 19 / Next.js 16 / Zod v4 / X-Plane 12, and
+ * architecture labels like Win32 / Web3 / WCAG 2.2) so only real quantitative impact
+ * metrics count toward the ATS impact score.
+ */
+export function stripNonMetricNumbers(text: string): string {
   return text
-    .replace(PHONE_REGEX, "")
-    .replace(EMAIL_REGEX, "")
-    .replace(/\b(?:19|20)\d{2}\s*[-–]\s*(?:(?:19|20)\d{2}|sekarang|present)\b/gi, "");
+    .replace(PHONE_REGEX, " ")
+    .replace(EMAIL_REGEX, " ")
+    .replace(/\b(?:19|20)\d{2}\s*[-–—]\s*(?:(?:19|20)\d{2}|sekarang|present)\b/gi, " ")
+    .replace(VERSION_OR_PRODUCT_NUMBER_REGEX, " ")
+    .replace(COMPACT_TECH_NUMBER_REGEX, " ")
+    .replace(/\b(?:version|versi)\s+\d+(?:\.\d+)*\b/gi, " ")
+    .replace(/\(\s*(?:19|20)\d{2}\s*\)/g, " ");
 }
 
 function scoreImpactMetrics(

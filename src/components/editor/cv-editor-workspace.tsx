@@ -1,16 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CvPreview } from "@/components/preview";
 import type { ImportCvFileType } from "@/lib/ai-import";
-import { evaluateAtsScore, extractKeywordsFromJobDescription } from "@/lib/ats-scorer";
+import {
+  evaluateAtsScore,
+  extractKeywordsFromJobDescription,
+  startsWithActionVerb,
+  stripNonMetricNumbers,
+} from "@/lib/ats-scorer";
 import { getSampleCvById } from "@/lib/cv-fixtures";
 import { hasMeaningfulCvContent, type CvDocument, type CvLocale } from "@/lib/cv-schema";
 import { parseCvJsonBackup, useCvStore } from "@/store/cv-store";
 import { AiRewriteDrawer } from "./ai-rewrite-drawer";
 import { AtsDrawer } from "./ats-drawer";
 import { ConfirmDialog } from "./confirm-dialog";
-import { CvImportModal } from "./cv-import-modal";
+import { CvImportModal, type ImportPostApplyAction } from "./cv-import-modal";
 import { DocsHeaderBar } from "./docs-header-bar";
 import { ErrorToast, type ErrorToastAction, type ErrorToastItem } from "./error-toast";
 import { HarvardInlineSheet } from "./harvard-inline-sheet";
@@ -18,7 +24,13 @@ import { InterviewFab } from "./interview-fab";
 import { SamplePreviewModal } from "./sample-preview-modal";
 import { TranslateCvDialog, type TranslateDialogMode } from "./translate-cv-dialog";
 import type { AiRewriteTarget } from "./types";
-import { A4_PAGE_WIDTH_PX, getStackedA4Height } from "./use-a4-pagination";
+import {
+  A4_ESTIMATED_LINE_HEIGHT_PX,
+  A4_PAGE_WIDTH_PX,
+  A4_USABLE_HEIGHT_PX,
+  getStackedA4Height,
+  type A4PageBudget,
+} from "./use-a4-pagination";
 import { useCanvasZoom } from "./use-canvas-zoom";
 
 export interface CvEditorWorkspaceProps {
@@ -28,7 +40,12 @@ export interface CvEditorWorkspaceProps {
 type PendingConfirmation =
   | { type: "reset" }
   | { type: "sample"; sampleId: string; sampleTitle: string }
-  | { type: "import"; doc: CvDocument; sourceLabel: string }
+  | {
+      type: "import";
+      doc: CvDocument;
+      sourceLabel: string;
+      postAction?: ImportPostApplyAction;
+    }
   | null;
 
 /**
@@ -37,6 +54,7 @@ type PendingConfirmation =
  * diagnostics drawer, vector print mirror, and floating bottom-center error-only toast notifications.
  */
 export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
+  const router = useRouter();
   const cvDoc = useCvStore((s) => s.document);
   const history = useCvStore((s) => s.history);
   const jobDescription = useCvStore((s) => s.jobDescription);
@@ -60,6 +78,12 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
   const fullNameInputRef = useRef<HTMLTextAreaElement>(null);
   const toastCounterRef = useRef(0);
   const [pageCount, setPageCount] = useState(1);
+  const [pageBudget, setPageBudget] = useState<A4PageBudget>({
+    pageCount: 1,
+    remainingHeightPx: A4_USABLE_HEIGHT_PX,
+    approxLinesRemaining: Math.floor(A4_USABLE_HEIGHT_PX / A4_ESTIMATED_LINE_HEIGHT_PX),
+    fillPercent: 0,
+  });
   const [previewSampleId, setPreviewSampleId] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [translateDialog, setTranslateDialog] = useState<{
@@ -172,6 +196,54 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     [jobDescription]
   );
 
+  const firstWeakBulletTarget = useMemo<AiRewriteTarget | null>(() => {
+    const candidates: Array<{ target: AiRewriteTarget; priority: number }> = [];
+    const checkList = (
+      section: AiRewriteTarget["section"],
+      items: Array<{ id: string; role: string; highlights: string[] }>
+    ) => {
+      for (const item of items) {
+        item.highlights.forEach((raw, bulletIndex) => {
+          const text = raw.trim();
+          if (text.length < 5) return;
+          const hasVerb = startsWithActionVerb(text);
+          const hasMetric = /\d/.test(stripNonMetricNumbers(text));
+          const priority = (!hasVerb ? 2 : 0) + (!hasMetric ? 1 : 0);
+          candidates.push({
+            priority,
+            target: {
+              section,
+              itemId: item.id,
+              bulletIndex,
+              role: item.role || cvDoc.headline || "Profesional",
+              rawText: text,
+              initialMode:
+                atsEvaluation.missingKeywords.length > 0
+                  ? "keyword_align"
+                  : !hasMetric
+                    ? "star_impact"
+                    : "balanced",
+            },
+          });
+        });
+      }
+    };
+
+    checkList("experiences", cvDoc.experiences);
+    checkList("projects", cvDoc.projects ?? []);
+    checkList("organizations", cvDoc.organizations);
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.priority - a.priority);
+    return candidates[0]!.target;
+  }, [cvDoc, atsEvaluation.missingKeywords.length]);
+
+  const handleOptimizeWeakBulletFromAts = useCallback(() => {
+    if (!firstWeakBulletTarget) return;
+    setAtsDrawerOpen(false);
+    setAiTarget(firstWeakBulletTarget);
+  }, [firstWeakBulletTarget]);
+
   const handleRequestApplySample = useCallback(
     (sampleId: string) => {
       const sample = getSampleCvById(sampleId);
@@ -214,20 +286,33 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
     [cvDoc, applyImportedDocument, showErrorToast]
   );
 
+  const runImportPostAction = useCallback(
+    (postAction: ImportPostApplyAction | undefined) => {
+      if (postAction === "ats") {
+        setAtsDrawerOpen(true);
+      } else if (postAction === "interview") {
+        router.push("/wawancara");
+      }
+    },
+    [router]
+  );
+
   const handleRequestApplyImportedCv = useCallback(
-    (doc: CvDocument, fileType: ImportCvFileType) => {
+    (doc: CvDocument, fileType: ImportCvFileType, postAction: ImportPostApplyAction = "none") => {
       setImportModalOpen(false);
       if (hasMeaningfulCvContent(cvDoc)) {
         setPendingConfirm({
           type: "import",
           doc,
           sourceLabel: fileType === "pdf" ? "file CV PDF" : "file CV DOCX",
+          postAction,
         });
         return;
       }
       applyImportedDocument(doc);
+      runImportPostAction(postAction);
     },
-    [cvDoc, applyImportedDocument]
+    [cvDoc, applyImportedDocument, runImportPostAction]
   );
 
   const handleRequestLocaleSwitch = useCallback(
@@ -287,8 +372,15 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
       loadSample(action.sampleId);
     } else if (action.type === "import") {
       applyImportedDocument(action.doc);
+      runImportPostAction(action.postAction);
     }
-  }, [pendingConfirm, resetDocumentToBlank, loadSample, applyImportedDocument]);
+  }, [
+    pendingConfirm,
+    resetDocumentToBlank,
+    loadSample,
+    applyImportedDocument,
+    runImportPostAction,
+  ]);
 
   const handleApplyAiSuggestion = (target: AiRewriteTarget, suggestion: string) => {
     updateDocument(
@@ -383,6 +475,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         document={cvDoc}
         atsScore={atsEvaluation.score}
         pageCount={pageCount}
+        pageBudget={pageBudget}
         canUndo={canUndo}
         canRedo={canRedo}
         zoom={{
@@ -445,6 +538,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
               onUpdate={(patch) => updateDocument(patch)}
               onRequestAiRewrite={setAiTarget}
               onPageCountChange={setPageCount}
+              onPageBudgetChange={setPageBudget}
             />
           </div>
         </div>
@@ -477,6 +571,7 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         initialTargetLocale={
           translateDialog?.targetLocale ?? (cvDoc.cvLocale === "en" ? "id" : "en")
         }
+        currentPageCount={pageCount}
         onApplyHeaderOnly={handleApplyHeaderOnlyLocale}
         onApplyTranslatedDocument={handleApplyTranslatedDocument}
         onClose={() => setTranslateDialog(null)}
@@ -487,11 +582,15 @@ export function CvEditorWorkspace({ initialSampleId }: CvEditorWorkspaceProps) {
         doc={cvDoc}
         jobDescription={jobDescription}
         onJobDescriptionChange={setJobDescription}
+        onOptimizeWeakBullet={
+          aiEnabled && firstWeakBulletTarget ? handleOptimizeWeakBulletFromAts : undefined
+        }
         onClose={() => setAtsDrawerOpen(false)}
       />
 
       <AiRewriteDrawer
         target={aiTarget}
+        cvLocale={cvDoc.cvLocale}
         targetKeywords={targetKeywords}
         onApplySuggestion={handleApplyAiSuggestion}
         onClose={() => setAiTarget(null)}

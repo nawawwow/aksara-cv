@@ -25,6 +25,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import {
+  filterInterviewPatchBySections,
   getMessageBubbles,
   INTERVIEW_STAGES,
   INTERVIEW_TURN_INTENTS,
@@ -34,7 +35,9 @@ import {
   summarizeInterviewPatch,
   type InterviewFinalizeResponse,
   type InterviewMessage,
+  type InterviewPatchSectionKey,
   type InterviewStageKey,
+  type InterviewTargetPageLength,
   type InterviewTurnIntent,
   type InterviewTurnResponse,
 } from "@/lib/ai-interview";
@@ -43,7 +46,6 @@ import { useCvStore } from "@/store/cv-store";
 import { readTtsMutedSnapshot, useInterviewTts } from "./use-interview-tts";
 
 const INTERVIEW_SESSION_STORAGE_KEY = "aksara-cv:interview-session-v1";
-const NATURAL_PREFETCH_BREATH_MS = 150;
 
 interface InterviewSessionState {
   messages: InterviewMessage[];
@@ -54,6 +56,7 @@ interface InterviewSessionState {
   lastIntent: InterviewTurnIntent;
   currentTopicKey: string;
   currentTopicProbeCount: number;
+  targetPageLength: InterviewTargetPageLength;
   draftResult: InterviewFinalizeResponse | null;
 }
 
@@ -66,6 +69,7 @@ const EMPTY_SESSION: InterviewSessionState = {
   lastIntent: "rapport",
   currentTopicKey: "profile:intro",
   currentTopicProbeCount: 0,
+  targetPageLength: 1,
   draftResult: null,
 };
 
@@ -196,6 +200,7 @@ function readInterviewSessionSnapshot(): InterviewSessionState {
         typeof parsed.currentTopicProbeCount === "number" && parsed.currentTopicProbeCount >= 0
           ? parsed.currentTopicProbeCount
           : 0,
+      targetPageLength: parsed.targetPageLength === 2 ? 2 : 1,
       draftResult: parsed.draftResult ?? null,
     };
     return cachedParsedSession;
@@ -262,6 +267,9 @@ export function AiInterviewStudio() {
   );
 
   const [inputText, setInputText] = useState("");
+  const [deselectedSections, setDeselectedSections] = useState<Set<InterviewPatchSectionKey>>(
+    () => new Set()
+  );
   const [loadingMode, setLoadingMode] = useState<"turn" | "finalize" | null>(null);
   const [revealState, setRevealState] = useState<BubbleRevealState | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -274,6 +282,7 @@ export function AiInterviewStudio() {
     isMuted,
     isSpeaking,
     isQuotaLimited,
+    isQuotaCooldownActive,
     toggleMute,
     resetQuotaCooldown,
     beginSequence,
@@ -369,27 +378,30 @@ export function AiInterviewStudio() {
   }, [revealState, session.messages]);
 
   /**
-   * Synchronizes multi-bubble reveal with Parallel Prefetch Gemini 3.8 Flash TTS when unmuted
-   * (starts all bubble fetches concurrently at t=0 so Bubble 1 plays immediately while Bubble 2-3
-   * finish in the background for near-zero transition gap), or bypasses TTS completely (0 calls)
-   * when muted.
+   * Synchronizes multi-bubble reveal with a single unified Gemini 3.8 Flash TTS request per turn
+   * (eliminating concurrent 429 RPM bursts, cutting TTS quota usage by ~60–67%, and preserving
+   * smooth natural prosody), or bypasses TTS completely (0 calls) when muted or cooling down.
    */
   const orchestrateBubbleReveal = useCallback(
     async (messageIndex: number, bubbles: string[]) => {
       if (bubbles.length === 0) return;
 
-      // Hard-disconnect token-saving path (when muted) or active session 429 quota cooldown
-      if (readTtsMutedSnapshot() || isQuotaLimited) {
-        if (bubbles.length > 1 && !prefersReducedMotion()) {
-          setRevealState({
-            messageIndex,
-            visibleCount: 1,
-            mode: "text",
-            isWaitingNextBubble: true,
-          });
-        } else {
+      const revealByTextPacing = (initialVisible: number) => {
+        if (initialVisible >= bubbles.length || prefersReducedMotion()) {
           setRevealState(null);
+          return;
         }
+        setRevealState({
+          messageIndex,
+          visibleCount: initialVisible,
+          mode: "text",
+          isWaitingNextBubble: true,
+        });
+      };
+
+      // Hard-disconnect token-saving path (when muted) or silent timed 429 cooldown
+      if (readTtsMutedSnapshot() || isQuotaCooldownActive()) {
+        revealByTextPacing(1);
         return;
       }
 
@@ -401,113 +413,89 @@ export function AiInterviewStudio() {
         isWaitingNextBubble: true,
       });
 
-      // Kick off all bubble TTS syntheses in parallel at t=0 sharing the sequence AbortController
-      const settled = bubbles.map(() => false);
-      const audioPromises = bubbles.map((bubbleText, idx) =>
-        fetchBubbleAudio(bubbleText, generation).then((res) => {
-          settled[idx] = true;
-          return res;
-        })
-      );
+      const spokenTurnText = bubbles.join("\n\n").slice(0, 1500);
+      const audioResult = await fetchBubbleAudio(spokenTurnText, generation);
+      if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+        return;
+      }
 
-      const fallbackRemainingToText = (revealedCount: number) => {
-        // Abort any remaining parallel prefetches and revoke unused blob URLs before falling back
-        stopPlayback();
-        if (revealedCount >= bubbles.length || prefersReducedMotion() || readTtsMutedSnapshot()) {
-          setRevealState(null);
-          return;
+      if (audioResult.status !== "ok") {
+        if (audioResult.status === "error" || audioResult.status === "rate_limited") {
+          // Graceful degradation: never block text chat if TTS fails or hits temporary quota
+          revealByTextPacing(1);
         }
+        return;
+      }
+
+      // Compute proportional character-length reveal thresholds across bubbles
+      const bubbleWeights = bubbles.map((b) => Math.max(1, b.length));
+      const totalWeight = bubbleWeights.reduce((acc, w) => acc + w, 0);
+      const thresholds: number[] = [];
+      let cumulative = 0;
+      for (const weight of bubbleWeights) {
+        thresholds.push(cumulative / totalWeight);
+        cumulative += weight;
+      }
+
+      const singleOrReduced = bubbles.length === 1 || prefersReducedMotion();
+      if (singleOrReduced) {
+        setRevealState(null);
+      } else {
         setRevealState({
           messageIndex,
-          visibleCount: revealedCount,
-          mode: "text",
-          isWaitingNextBubble: true,
-        });
-      };
-
-      for (let i = 0; i < bubbles.length; i++) {
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          return;
-        }
-
-        if (i > 0 && settled[i]) {
-          // Bubble audio is already prefetched: brief natural conversational breath, zero dead wait
-          if (!prefersReducedMotion()) {
-            await new Promise<void>((resolve) =>
-              window.setTimeout(resolve, NATURAL_PREFETCH_BREATH_MS)
-            );
-          }
-          if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-            return;
-          }
-        } else {
-          // Show typing dots only while awaiting synthesis of bubble i
-          setRevealState({
-            messageIndex,
-            visibleCount: i,
-            mode: "tts",
-            isWaitingNextBubble: true,
-          });
-        }
-
-        const audioResult = await audioPromises[i]!;
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          return;
-        }
-
-        const isLastBubble = i === bubbles.length - 1;
-
-        if (audioResult.status !== "ok") {
-          if (audioResult.status === "error" || audioResult.status === "rate_limited") {
-            // Graceful degradation: never block text chat if TTS fails or hits daily quota
-            fallbackRemainingToText(i + 1);
-          }
-          return;
-        }
-
-        if (isLastBubble) {
-          // Reveal final bubble immediately and unlock/focus composer while final audio speaks
-          setRevealState(null);
-          void playAudioUrl(audioResult.url, generation);
-          return;
-        }
-
-        // Reveal bubble i simultaneously as its audio starts playing (hide typing dots during speech)
-        setRevealState({
-          messageIndex,
-          visibleCount: i + 1,
+          visibleCount: 1,
           mode: "tts",
           isWaitingNextBubble: false,
         });
-
-        const playOutcome = await playAudioUrl(audioResult.url, generation);
-        if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
-          return;
-        }
-
-        if (playOutcome === "stopped") {
-          return;
-        }
-
-        if (playOutcome === "autoplay_blocked" || playOutcome === "error") {
-          // Stop any in-flight remaining prefetches & fall back smoothly to text pacing
-          fallbackRemainingToText(i + 1);
-          return;
-        }
       }
 
-      if (isGenerationCurrent(generation)) {
-        setRevealState(null);
+      let highestRevealed = singleOrReduced ? bubbles.length : 1;
+
+      const playOutcome = await playAudioUrl(audioResult.url, generation, {
+        onProgress: (currentTimeSec, durationSec) => {
+          if (singleOrReduced || !isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+            return;
+          }
+          const progress = Math.min(1, Math.max(0, currentTimeSec / durationSec));
+          let nextVisible = highestRevealed;
+          for (let idx = highestRevealed; idx < thresholds.length; idx += 1) {
+            if (progress >= thresholds[idx]! * 0.92) {
+              nextVisible = idx + 1;
+            }
+          }
+          if (nextVisible > highestRevealed) {
+            highestRevealed = nextVisible;
+            if (nextVisible >= bubbles.length) {
+              setRevealState(null);
+            } else {
+              setRevealState({
+                messageIndex,
+                visibleCount: nextVisible,
+                mode: "tts",
+                isWaitingNextBubble: false,
+              });
+            }
+          }
+        },
+      });
+
+      if (!isGenerationCurrent(generation) || readTtsMutedSnapshot()) {
+        return;
       }
+
+      if (playOutcome === "stopped") {
+        return;
+      }
+
+      if (playOutcome === "autoplay_blocked" || playOutcome === "error") {
+        revealByTextPacing(Math.max(1, highestRevealed));
+        return;
+      }
+
+      // Playback ended cleanly — guarantee every bubble is revealed and composer is unlocked
+      setRevealState(null);
     },
-    [
-      beginSequence,
-      fetchBubbleAudio,
-      isGenerationCurrent,
-      isQuotaLimited,
-      playAudioUrl,
-      stopPlayback,
-    ]
+    [beginSequence, fetchBubbleAudio, isGenerationCurrent, isQuotaCooldownActive, playAudioUrl]
   );
 
   // Auto-resize composer textarea without spawning a 1-line border-box scrollbar
@@ -558,6 +546,7 @@ export function AiInterviewStudio() {
           body: JSON.stringify({
             action: params.action,
             cvLocale: latestDoc.cvLocale,
+            targetPageLength: previousSnapshot.targetPageLength,
             currentDocument: latestDoc,
             jobDescription: latestState.jobDescription,
             messages: params.messages,
@@ -621,6 +610,7 @@ export function AiInterviewStudio() {
           lastIntent: nextIntent,
           currentTopicKey: nextTopicKey,
           currentTopicProbeCount: nextProbeCount,
+          targetPageLength: previousSnapshot.targetPageLength,
           draftResult: null,
         });
 
@@ -669,12 +659,14 @@ export function AiInterviewStudio() {
       try {
         const latestState = useCvStore.getState();
         const latestDoc = latestState.document;
+        const currentSnapshot = readInterviewSessionSnapshot();
         const response = await fetch("/api/ai/interview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "finalize",
             cvLocale: latestDoc.cvLocale,
+            targetPageLength: currentSnapshot.targetPageLength,
             currentDocument: latestDoc,
             jobDescription: latestState.jobDescription,
             messages,
@@ -697,6 +689,7 @@ export function AiInterviewStudio() {
         }
 
         const current = readInterviewSessionSnapshot();
+        setDeselectedSections(new Set());
         writeInterviewSession({
           ...current,
           messages,
@@ -749,12 +742,14 @@ export function AiInterviewStudio() {
 
     void (async () => {
       try {
+        const currentSnapshot = readInterviewSessionSnapshot();
         const response = await fetch("/api/ai/interview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action: "start",
             cvLocale: latestDoc.cvLocale,
+            targetPageLength: currentSnapshot.targetPageLength,
             currentDocument: latestDoc,
             jobDescription: latestState.jobDescription,
             messages: [],
@@ -804,6 +799,7 @@ export function AiInterviewStudio() {
           lastIntent: nextIntent,
           currentTopicKey: nextTopicKey,
           currentTopicProbeCount: 0,
+          targetPageLength: currentSnapshot.targetPageLength,
           draftResult: null,
         });
 
@@ -832,6 +828,14 @@ export function AiInterviewStudio() {
   const handleToggleMute = () => {
     toggleMute(() => {
       setRevealState(null);
+    });
+  };
+
+  const handleTargetPageLengthChange = (nextLength: InterviewTargetPageLength) => {
+    if (session.targetPageLength === nextLength) return;
+    writeInterviewSession({
+      ...session,
+      targetPageLength: nextLength,
     });
   };
 
@@ -916,12 +920,43 @@ export function AiInterviewStudio() {
     void requestFinalize(lastFailedAction.messages);
   };
 
+  const changeSummaryItems = useMemo(
+    () => (session.draftResult ? summarizeInterviewPatch(session.draftResult.patch, cvDoc) : []),
+    [cvDoc, session.draftResult]
+  );
+
+  const selectedSectionKeys = useMemo(
+    () => changeSummaryItems.map((item) => item.key).filter((key) => !deselectedSections.has(key)),
+    [changeSummaryItems, deselectedSections]
+  );
+
+  const effectivePatch = useMemo(() => {
+    if (!session.draftResult) return null;
+    if (changeSummaryItems.length === 0) return session.draftResult.patch;
+    return filterInterviewPatchBySections(session.draftResult.patch, selectedSectionKeys);
+  }, [changeSummaryItems.length, selectedSectionKeys, session.draftResult]);
+
+  const canApplySelectedPatch =
+    session.draftResult !== null &&
+    (changeSummaryItems.length === 0 || selectedSectionKeys.length > 0);
+
+  const handleToggleSectionKey = (key: InterviewPatchSectionKey) => {
+    setDeselectedSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
   const handleApplyToCv = () => {
-    if (!session.draftResult) return;
+    if (!session.draftResult || !effectivePatch || !canApplySelectedPatch) return;
     stopPlayback();
-    const patch = session.draftResult.patch;
     const extractedJd = session.draftResult.targetJobDescription?.trim();
-    updateDocument((doc) => mergeInterviewPatchIntoCv(doc, patch), { immediate: true });
+    updateDocument((doc) => mergeInterviewPatchIntoCv(doc, effectivePatch), { immediate: true });
     if (extractedJd) {
       setJobDescription(extractedJd);
     }
@@ -930,6 +965,7 @@ export function AiInterviewStudio() {
   };
 
   const handleContinueChat = () => {
+    setDeselectedSections(new Set());
     writeInterviewSession({
       ...session,
       draftResult: null,
@@ -940,10 +976,11 @@ export function AiInterviewStudio() {
   };
 
   const handleRestartSession = () => {
-    if (isBusy) return;
+    if (isBusy || (!hasUserReply && !errorMessage)) return;
     stopPlayback();
     resetQuotaCooldown();
     setInputText("");
+    setDeselectedSections(new Set());
     setRevealState(null);
     setErrorMessage(null);
     setLastFailedAction(null);
@@ -965,16 +1002,12 @@ export function AiInterviewStudio() {
     }
   };
 
-  const changeSummaryItems = session.draftResult
-    ? summarizeInterviewPatch(session.draftResult.patch)
-    : [];
-
   const previewAts = useMemo(() => {
-    if (!session.draftResult) return null;
-    const previewDoc = mergeInterviewPatchIntoCv(cvDoc, session.draftResult.patch);
+    if (!session.draftResult || !effectivePatch) return null;
+    const previewDoc = mergeInterviewPatchIntoCv(cvDoc, effectivePatch);
     const effectiveJd = session.draftResult.targetJobDescription?.trim() || jobDescription;
     return evaluateAtsScore(previewDoc, effectiveJd);
-  }, [cvDoc, jobDescription, session.draftResult]);
+  }, [cvDoc, effectivePatch, jobDescription, session.draftResult]);
 
   const previewAtsActionableWarnings = previewAts
     ? previewAts.warnings.filter((w) => w.severity !== "pass").slice(0, 2)
@@ -1013,11 +1046,15 @@ export function AiInterviewStudio() {
                 isMuted
                   ? "Suara mati (hemat token) — klik untuk nyalakan"
                   : isQuotaLimited
-                    ? "Kuota suara AI sementara tercapai — lanjut mode teks (klik untuk coba lagi nanti)"
+                    ? "Suara AI sedang jeda sementara (batas kuota) — otomatis aktif kembali dalam ~30 detik"
                     : "Suara aktif — klik untuk matikan"
               }
-              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px] sm:min-w-0 ${
-                !isMuted && isSpeaking ? "text-tertiary" : "text-secondary hover:text-primary"
+              className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:h-9 sm:w-9 ${
+                !isMuted && isSpeaking
+                  ? "text-tertiary"
+                  : !isMuted && isQuotaLimited
+                    ? "text-warning"
+                    : "text-secondary hover:text-primary"
               }`}
             >
               {isMuted ? (
@@ -1025,22 +1062,18 @@ export function AiInterviewStudio() {
               ) : (
                 <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">{isMuted ? "Suara mati" : "Suara"}</span>
             </button>
 
-            {hasUserReply || errorMessage ? (
-              <button
-                type="button"
-                onClick={handleRestartSession}
-                disabled={isBusy}
-                aria-label="Mulai sesi wawancara baru"
-                title="Mulai sesi baru"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-sm px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:opacity-40 sm:min-h-[36px] sm:min-w-0"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Mulai sesi baru</span>
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={handleRestartSession}
+              disabled={isBusy || (!hasUserReply && !errorMessage)}
+              aria-label="Mulai sesi wawancara baru"
+              title="Mulai sesi baru"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-secondary transition-colors hover:bg-neutral hover:text-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-secondary sm:h-9 sm:w-9"
+            >
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </header>
@@ -1082,57 +1115,47 @@ export function AiInterviewStudio() {
                 <div
                   key={`msg-${idx}`}
                   data-testid="assistant-turn"
-                  className="flex items-start gap-2.5 self-start sm:max-w-[88%]"
+                  className="flex max-w-[85%] flex-col items-start gap-1.5 self-start"
+                  aria-live="polite"
+                  aria-atomic="false"
+                  aria-relevant="additions"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-tertiary/20 bg-tertiary/10 text-tertiary"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                  </span>
-                  <div
-                    className="flex flex-col items-start gap-1.5"
-                    aria-live="polite"
-                    aria-atomic="false"
-                    aria-relevant="additions"
-                  >
-                    {visibleBubbles.map((bubbleText, bubbleIdx) => (
-                      <div
-                        key={`msg-${idx}-b-${bubbleIdx}`}
-                        data-testid="assistant-bubble"
-                        className={`rounded-2xl border border-outline bg-surface px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-line text-primary shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${
-                          bubbleIdx === 0 ? "rounded-tl-sm" : "rounded-tl-md"
-                        }`}
-                      >
-                        {bubbleText}
-                      </div>
-                    ))}
+                  {visibleBubbles.map((bubbleText, bubbleIdx) => (
+                    <div
+                      key={`msg-${idx}-b-${bubbleIdx}`}
+                      data-testid="assistant-bubble"
+                      className={`rounded-2xl border border-outline bg-surface px-4 py-2.5 text-[14px] leading-relaxed whitespace-pre-line text-primary shadow-[0_1px_2px_rgba(17,24,39,0.03)] ${
+                        bubbleIdx === 0 ? "rounded-tl-sm" : "rounded-tl-md"
+                      }`}
+                    >
+                      {bubbleText}
+                    </div>
+                  ))}
 
-                    {showTypingIndicator ? (
-                      <div
-                        data-testid="ai-typing-indicator"
-                        aria-label={
-                          revealState?.mode === "tts" && visibleBubbles.length === 0
-                            ? "Konsultan sedang menyiapkan pesan suara"
-                            : "Konsultan sedang mengetik pesan lanjutan"
-                        }
-                        className="inline-flex items-center gap-1 rounded-2xl rounded-tl-md border border-outline bg-surface px-3.5 py-2.5 text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:0ms] motion-reduce:animate-none"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:150ms] motion-reduce:animate-none"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:300ms] motion-reduce:animate-none"
-                        />
-                      </div>
-                    ) : null}
-                  </div>
+                  {showTypingIndicator ? (
+                    <div
+                      data-testid="ai-typing-indicator"
+                      aria-label={
+                        revealState?.mode === "tts" && visibleBubbles.length === 0
+                          ? "Konsultan sedang menyiapkan pesan suara"
+                          : "Konsultan sedang mengetik pesan lanjutan"
+                      }
+                      className="inline-flex items-center gap-1 rounded-2xl rounded-tl-md border border-outline bg-surface px-3.5 py-2.5 text-secondary shadow-[0_1px_2px_rgba(17,24,39,0.03)]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:0ms] motion-reduce:animate-none"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:150ms] motion-reduce:animate-none"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 animate-bounce rounded-full bg-secondary/70 [animation-delay:300ms] motion-reduce:animate-none"
+                      />
+                    </div>
+                  ) : null}
                 </div>
               );
             }
@@ -1243,14 +1266,54 @@ export function AiInterviewStudio() {
               ) : null}
 
               {changeSummaryItems.length > 0 ? (
-                <ul className="mt-4 space-y-1.5 rounded-md border border-outline bg-neutral/70 p-3 text-[13px]">
-                  {changeSummaryItems.map((item) => (
-                    <li key={item.section} className="flex items-baseline justify-between gap-3">
-                      <span className="font-semibold text-primary">{item.section}</span>
-                      <span className="text-right text-secondary">{item.detail}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-4 rounded-md border border-outline bg-neutral/70 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[11.5px] font-medium text-secondary">
+                    <span>Pilih bagian yang ingin diterapkan</span>
+                    <span className="font-mono">
+                      {selectedSectionKeys.length}/{changeSummaryItems.length} dipilih
+                    </span>
+                  </div>
+                  <ul className="space-y-1.5 text-[13px]">
+                    {changeSummaryItems.map((item) => {
+                      const isChecked = !deselectedSections.has(item.key);
+                      return (
+                        <li key={item.key}>
+                          <label className="flex min-h-[36px] cursor-pointer items-center justify-between gap-3 rounded-sm px-1.5 py-1 transition-colors hover:bg-surface/80">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => handleToggleSectionKey(item.key)}
+                                data-testid={`interview-section-checkbox-${item.key}`}
+                                aria-label={`Terapkan bagian ${item.section}`}
+                                className="h-4 w-4 shrink-0 rounded border-outline accent-tertiary focus-visible:outline-2 focus-visible:outline-tertiary"
+                              />
+                              <span
+                                className={`font-semibold ${
+                                  isChecked ? "text-primary" : "text-secondary line-through"
+                                }`}
+                              >
+                                {item.section}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  item.status === "baru"
+                                    ? "bg-tertiary/15 text-tertiary"
+                                    : "border border-outline/80 bg-surface text-secondary"
+                                }`}
+                              >
+                                {item.status === "baru" ? "Baru" : "Diperbarui"}
+                              </span>
+                            </span>
+                            <span className="text-right text-[12px] text-secondary">
+                              {item.detail}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               ) : session.draftResult.highlights.length > 0 ? (
                 <ul className="mt-4 list-disc space-y-1 pl-5 text-[13px] text-secondary">
                   {session.draftResult.highlights.map((hl, idx) => (
@@ -1268,7 +1331,8 @@ export function AiInterviewStudio() {
                 <button
                   type="button"
                   onClick={handleApplyToCv}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-sm bg-tertiary px-4 text-[13.5px] font-semibold text-on-tertiary transition-colors hover:bg-primary focus-visible:outline-2 focus-visible:outline-tertiary sm:w-auto"
+                  disabled={!canApplySelectedPatch}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-sm bg-tertiary px-4 text-[13.5px] font-semibold text-on-tertiary transition-colors hover:bg-primary focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   <span>Terapkan ke Lembar CV</span>
@@ -1343,6 +1407,38 @@ export function AiInterviewStudio() {
                   <Sparkles className="h-3 w-3" aria-hidden="true" />
                   <span>Selesai &amp; Susun CV</span>
                 </button>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Target panjang halaman CV"
+                data-testid="interview-page-length-selector"
+                className="inline-flex items-center rounded-full border border-outline bg-neutral p-0.5 text-[11.5px]"
+              >
+                {([1, 2] as const).map((pages) => {
+                  const active = session.targetPageLength === pages;
+                  return (
+                    <button
+                      key={pages}
+                      type="button"
+                      disabled={isBusy}
+                      aria-pressed={active}
+                      onClick={() => handleTargetPageLengthChange(pages)}
+                      title={
+                        pages === 1
+                          ? "Susun CV ringkas agar muat 1 halaman A4"
+                          : "Susun CV lebih detail untuk 2 halaman A4"
+                      }
+                      className={`inline-flex min-h-[34px] items-center rounded-full px-2.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-tertiary disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[28px] ${
+                        active
+                          ? "bg-surface text-primary shadow-2xs"
+                          : "text-secondary hover:text-primary"
+                      }`}
+                    >
+                      {pages} Hal. A4
+                    </button>
+                  );
+                })}
               </div>
 
               {reachedTurnLimit ? (

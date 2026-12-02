@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { AtsBadge, DossierCard, Textarea } from "@/components/ui";
+import Link from "next/link";
+import { Sparkles, Wand2 } from "lucide-react";
+import { AtsBadge, Button, DossierCard, Textarea } from "@/components/ui";
 import { evaluateAtsScore, getAtsScoreVariant, type AtsSeverity } from "@/lib/ats-scorer";
 import type { CvDocument } from "@/lib/cv-schema";
 
@@ -11,6 +13,10 @@ export interface AtsTelemetryPanelProps {
   onJobDescriptionChange: (value: string) => void;
   title?: string;
   compact?: boolean;
+  /** Optional contextual action triggered when weak verbs, missing metrics, or JD gaps are detected. */
+  onOptimizeWeakBullet?: () => void;
+  /** Shows a direct CTA launching /wawancara (preserving active JD in store) to close ATS gaps. */
+  showInterviewAction?: boolean;
 }
 
 const BREAKDOWN_ITEMS: Array<{
@@ -40,11 +46,23 @@ export function AtsTelemetryPanel({
   onJobDescriptionChange,
   title = "Skor & Diagnostik ATS",
   compact = false,
+  onOptimizeWeakBullet,
+  showInterviewAction = false,
 }: AtsTelemetryPanelProps) {
   const result = useMemo(
     () => evaluateAtsScore(cvInput, jobDescription),
     [cvInput, jobDescription]
   );
+
+  const hasActionableGap =
+    result.missingKeywords.length > 0 ||
+    result.warnings.some(
+      (w) =>
+        w.id === "missing-metrics" ||
+        w.id === "weak-verbs" ||
+        w.id === "keyword-gaps" ||
+        w.id === "short-summary"
+    );
 
   return (
     <DossierCard
@@ -118,6 +136,40 @@ export function AtsTelemetryPanel({
                 </div>
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {hasActionableGap && (onOptimizeWeakBullet || showInterviewAction) ? (
+          <div
+            data-testid="ats-actionable-gaps"
+            className="space-y-2 rounded-sm border border-tertiary/30 bg-tertiary/5 p-3"
+          >
+            <p className="text-[12px] font-semibold text-primary">
+              Tutup Celah Skor ATS Secara Langsung
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {onOptimizeWeakBullet ? (
+                <Button
+                  variant="secondary"
+                  data-testid="ats-optimize-weak-bullet-button"
+                  onClick={onOptimizeWeakBullet}
+                  className="min-h-[40px] gap-1.5 text-[12.5px]"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                  <span>Perbaiki Poin dengan AI</span>
+                </Button>
+              ) : null}
+              {showInterviewAction ? (
+                <Link
+                  href="/wawancara"
+                  data-testid="ats-open-interview-link"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-sm bg-primary px-3 text-[12.5px] font-semibold text-on-primary transition-colors hover:bg-tertiary focus-visible:outline-2 focus-visible:outline-tertiary"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-on-dark" aria-hidden="true" />
+                  <span>Optimalkan via Wawancara AI</span>
+                </Link>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

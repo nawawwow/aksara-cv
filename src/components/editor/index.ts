@@ -28,4 +28,4 @@ export {
   type TranslateDialogMode,
 } from "./translate-cv-dialog";
 export { ZoomControls, type ZoomControlsProps } from "./zoom-controls";
-export type { AiRewriteSection, AiRewriteTarget } from "./types";
+export type { AiRewriteMode, AiRewriteSection, AiRewriteTarget } from "./types";

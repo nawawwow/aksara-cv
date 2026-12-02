@@ -7,7 +7,7 @@ import {
   writeTtsMutedPreference,
 } from "./use-interview-tts";
 
-describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
+describe("useInterviewTts (muted by default, hard-disconnect mute & timed cooldown)", () => {
   beforeEach(() => {
     window.localStorage.clear();
     resetTtsMutedPreference();
@@ -18,28 +18,30 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     vi.restoreAllMocks();
   });
 
-  it("defaults to unmuted and fires zero /api/ai/tts requests when muted (token-saving disconnect)", async () => {
+  it("defaults to muted and fires zero /api/ai/tts requests until explicitly unmuted", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useInterviewTts());
-    expect(result.current.isMuted).toBe(false);
-
-    act(() => {
-      result.current.toggleMute();
-    });
-
     expect(result.current.isMuted).toBe(true);
-    expect(window.localStorage.getItem(INTERVIEW_TTS_MUTED_STORAGE_KEY)).toBe("true");
 
     const gen = result.current.beginSequence();
     const audioRes = await result.current.fetchBubbleAudio("Halo! Nama kamu siapa?", gen);
 
     expect(audioRes).toEqual({ status: "muted" });
     expect(fetchMock).not.toHaveBeenCalled();
+
+    // Toggling sound on persists "false" in localStorage
+    act(() => {
+      result.current.toggleMute();
+    });
+    expect(result.current.isMuted).toBe(false);
+    expect(window.localStorage.getItem(INTERVIEW_TTS_MUTED_STORAGE_KEY)).toBe("false");
   });
 
   it("immediately aborts in-flight /api/ai/tts fetch and stops active audio when muted mid-turn", async () => {
+    writeTtsMutedPreference(false);
+
     let capturedSignal: AbortSignal | undefined;
     const fetchMock = vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
       capturedSignal = init?.signal ?? undefined;
@@ -54,6 +56,7 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useInterviewTts());
+    expect(result.current.isMuted).toBe(false);
     const gen = result.current.beginSequence();
     const pendingFetch = result.current.fetchBubbleAudio("Sedang diproses...", gen);
 
@@ -71,6 +74,8 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
   });
 
   it("plays fetched WAV blob and revokes object URL cleanly when ended or stopped", async () => {
+    writeTtsMutedPreference(false);
+
     const createUrlMock = vi.fn().mockReturnValue("blob:mock-wav-1");
     const revokeUrlMock = vi.fn();
     vi.stubGlobal("URL", {
@@ -88,6 +93,7 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
       src = "";
       onended: (() => void) | null = null;
       onerror: (() => void) | null = null;
+      ontimeupdate: (() => void) | null = null;
       constructor(src: string) {
         this.src = src;
         captureAudio(this);
@@ -129,15 +135,14 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     expect(playOutcome).toBe("ended");
     expect(revokeUrlMock).toHaveBeenCalledWith("blob:mock-wav-1");
 
-    // Restoring muted preference across hook remount
-    act(() => {
-      writeTtsMutedPreference(true);
-    });
+    // Restoring unmuted preference across hook remount
     const { result: remounted } = renderHook(() => useInterviewTts());
-    expect(remounted.current.isMuted).toBe(true);
+    expect(remounted.current.isMuted).toBe(false);
   });
 
-  it("aborts all concurrent prefetched TTS fetches and revokes unused pending blob URLs together on mute", async () => {
+  it("aborts in-flight fetches and revokes unused pending blob URLs together on mute", async () => {
+    writeTtsMutedPreference(false);
+
     const createUrlMock = vi.fn().mockReturnValue("blob:prefetched-1");
     const revokeUrlMock = vi.fn();
     vi.stubGlobal("URL", {
@@ -152,7 +157,6 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
       callNum += 1;
       const sig = init?.signal;
       if (sig) capturedSignals.push(sig);
-      // Bubble 1 finishes quickly (creating a pending blob URL); Bubbles 2 & 3 remain in-flight
       if (callNum === 1) {
         return Promise.resolve(
           new Response(new Uint8Array([82, 73, 70, 70]), {
@@ -175,12 +179,10 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     const gen = result.current.beginSequence();
     const p1 = result.current.fetchBubbleAudio("Bubble 1", gen);
     const p2 = result.current.fetchBubbleAudio("Bubble 2", gen);
-    const p3 = result.current.fetchBubbleAudio("Bubble 3", gen);
 
     await expect(p1).resolves.toEqual({ status: "ok", url: "blob:prefetched-1" });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(capturedSignals).toHaveLength(3);
-    expect(capturedSignals.every((s) => !s.aborted)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(capturedSignals).toHaveLength(2);
 
     act(() => {
       result.current.toggleMute();
@@ -189,41 +191,66 @@ describe("useInterviewTts (hard-disconnect mute & token saving)", () => {
     expect(capturedSignals.every((s) => s.aborted)).toBe(true);
     expect(revokeUrlMock).toHaveBeenCalledWith("blob:prefetched-1");
     await expect(p2).resolves.toEqual({ status: "muted" });
-    await expect(p3).resolves.toEqual({ status: "muted" });
   });
 
-  it("activates session cooldown on HTTP 429 so subsequent turns skip /api/ai/tts until reset or explicit unmute", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ error: "Kuota tercapai" }), { status: 429 })
-      );
-    vi.stubGlobal("fetch", fetchMock);
+  it("activates a silent timed auto-recovering cooldown on HTTP 429 respecting Retry-After", async () => {
+    writeTtsMutedPreference(false);
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: "Kuota tercapai" }), {
+            status: 429,
+            headers: { "Retry-After": "5" },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(new Uint8Array([82, 73, 70, 70]), {
+            status: 200,
+            headers: { "Content-Type": "audio/wav" },
+          })
+        );
+      vi.stubGlobal("fetch", fetchMock);
 
-    const { result } = renderHook(() => useInterviewTts());
-    expect(result.current.isMuted).toBe(false);
-    expect(result.current.isQuotaLimited).toBe(false);
+      const createUrlMock = vi.fn().mockReturnValue("blob:recovered-1");
+      vi.stubGlobal("URL", {
+        ...URL,
+        createObjectURL: createUrlMock,
+        revokeObjectURL: vi.fn(),
+      });
 
-    const gen1 = result.current.beginSequence();
-    let res1: unknown;
-    await act(async () => {
-      res1 = await result.current.fetchBubbleAudio("Bubble pertama", gen1);
-    });
-    expect(res1).toEqual({ status: "rate_limited" });
-    expect(result.current.isQuotaLimited).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+      const { result } = renderHook(() => useInterviewTts());
+      expect(result.current.isMuted).toBe(false);
+      expect(result.current.isQuotaLimited).toBe(false);
 
-    // Subsequent turn must skip /api/ai/tts completely (0 extra fetches) while keeping mute preference unmuted
-    const gen2 = result.current.beginSequence();
-    const res2 = await result.current.fetchBubbleAudio("Bubble kedua", gen2);
-    expect(res2).toEqual({ status: "rate_limited" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.current.isMuted).toBe(false);
+      const gen1 = result.current.beginSequence();
+      let res1: unknown;
+      await act(async () => {
+        res1 = await result.current.fetchBubbleAudio("Giliran pertama", gen1);
+      });
+      expect(res1).toEqual({ status: "rate_limited" });
+      expect(result.current.isQuotaLimited).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Explicitly resetting quota cooldown allows voice requests again
-    act(() => {
-      result.current.resetQuotaCooldown();
-    });
-    expect(result.current.isQuotaLimited).toBe(false);
+      // Inside 5s cooldown window, skips /api/ai/tts cleanly
+      const gen2 = result.current.beginSequence();
+      const res2 = await result.current.fetchBubbleAudio("Giliran kedua", gen2);
+      expect(res2).toEqual({ status: "rate_limited" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Once Retry-After elapses, cooldown automatically clears and voice resumes
+      act(() => {
+        vi.advanceTimersByTime(5_100);
+      });
+      expect(result.current.isQuotaLimited).toBe(false);
+
+      const gen3 = result.current.beginSequence();
+      const res3 = await result.current.fetchBubbleAudio("Giliran ketiga", gen3);
+      expect(res3).toEqual({ status: "ok", url: "blob:recovered-1" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

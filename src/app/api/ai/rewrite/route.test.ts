@@ -52,7 +52,7 @@ describe("POST /api/ai/rewrite", () => {
     expect(json.suggestions.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("calls Gemini API using gemini-2.5-flash by default and prefers BYOK header", async () => {
+  it("calls Gemini API using gemini-4-hydrogen by default, injects ATS rubric/locale/mode, and prefers BYOK header", async () => {
     process.env.GEMINI_API_KEY = "server-dummy-key";
 
     const fetchMock = vi.fn().mockResolvedValue(
@@ -65,8 +65,8 @@ describe("POST /api/ai/rewrite", () => {
                   {
                     text: JSON.stringify({
                       suggestions: [
-                        "Mengelola rekonsiliasi stok gudang harian dan 120+ invoice mingguan menggunakan Microsoft Excel dengan akurasi 99%.",
-                        "Menyusun laporan inventaris otomatis yang mempercepat proses audit operasional sebesar 25%.",
+                        "Engineered checkout code-splitting reducing load time by 38% across 4 web apps.",
+                        "Optimized Next.js rendering pipeline achieving 99.9% uptime and sub-50ms TTFB.",
                       ],
                     }),
                   },
@@ -88,8 +88,12 @@ describe("POST /api/ai/rewrite", () => {
         "x-gemini-api-key": "byok-user-key",
       },
       body: JSON.stringify({
-        role: "Admin Operasional",
-        rawText: "Mengurus data gudang harian dan rekap invoice pakai excel",
+        role: "Frontend Engineer",
+        rawText: "Responsible for checkout speed using Next.js",
+        cvLocale: "en",
+        section: "projects",
+        mode: "concise_one_line",
+        targetKeywords: ["Next.js", "TypeScript"],
       }),
     });
 
@@ -101,9 +105,20 @@ describe("POST /api/ai/rewrite", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(calledUrl).toContain("gemini-2.5-flash:generateContent");
+    expect(calledUrl).toContain("gemini-4-hydrogen:generateContent");
     const headers = init.headers as Record<string, string>;
     expect(headers["x-goog-api-key"]).toBe("byok-user-key");
+    const body = JSON.parse(String(init.body)) as {
+      contents?: Array<{ parts?: Array<{ text?: string }> }>;
+      generationConfig?: { thinkingConfig?: { thinkingLevel?: string } };
+    };
+    const prompt = body.contents?.[0]?.parts?.[0]?.text ?? "";
+    expect(prompt).toContain("<cv_locale>en</cv_locale>");
+    expect(prompt).toContain("<cv_section>projects</cv_section>");
+    expect(prompt).toContain("<rewrite_mode>concise_one_line</rewrite_mode>");
+    expect(prompt).toContain("RUBRIK PENILAIAN SKOR ATS AKURAT AKSARACV");
+    expect(prompt).toContain("<= 115 characters");
+    expect(body.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
   });
 
   it("returns HTTP 400 on invalid or too-short input", async () => {
@@ -200,5 +215,25 @@ describe("POST /api/ai/rewrite", () => {
     const byokJson = (await byokRes.json()) as { error: string };
     expect(byokJson.error).not.toContain("invalid-user-byok-key");
     expect(byokJson.error).toMatch(/BYOK|kunci API/i);
+
+    // Propagates upstream Gemini 429 cleanly on BYOK key
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("quota", { status: 429 })));
+    const quotaByokRes = await POST(
+      new Request("http://localhost:3000/api/ai/rewrite", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "198.51.100.7",
+          "x-gemini-api-key": "quota-user-byok-key",
+        },
+        body: JSON.stringify({
+          role: "Engineer",
+          rawText: "Built internal payment API services",
+          cvLocale: "en",
+        }),
+      })
+    );
+    expect(quotaByokRes.status).toBe(429);
+    expect(quotaByokRes.headers.get("retry-after")).toBe("60");
   });
 });

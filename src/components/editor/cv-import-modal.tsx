@@ -14,8 +14,10 @@ import {
   CheckCircle2,
   FileText,
   FileUp,
+  Gauge,
   Loader2,
   RefreshCw,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -31,11 +33,17 @@ import { evaluateAtsScore, getAtsScoreVariant } from "@/lib/ats-scorer";
 import type { CvDocument } from "@/lib/cv-schema";
 import { useDialogA11y } from "./use-dialog-a11y";
 
+export type ImportPostApplyAction = "none" | "ats" | "interview";
+
 export interface CvImportModalProps {
   open: boolean;
   hasExistingContent: boolean;
   jobDescription: string;
-  onApplyDocument: (doc: CvDocument, fileType: ImportCvFileType) => void;
+  onApplyDocument: (
+    doc: CvDocument,
+    fileType: ImportCvFileType,
+    postAction?: ImportPostApplyAction
+  ) => void;
   onClose: () => void;
 }
 
@@ -190,6 +198,11 @@ function CvImportModalInner({
     if (state.phase !== "preview") return null;
     return evaluateAtsScore(state.result.document, jobDescription);
   }, [jobDescription, state]);
+
+  const previewAtsActionableWarnings = useMemo(() => {
+    if (!previewAts) return [];
+    return previewAts.warnings.filter((w) => w.severity !== "pass").slice(0, 2);
+  }, [previewAts]);
 
   const summaryItems = useMemo(() => {
     if (state.phase !== "preview") return [];
@@ -429,6 +442,19 @@ function CvImportModalInner({
                     </div>
                   ))}
                 </div>
+
+                {previewAtsActionableWarnings.length > 0 ? (
+                  <ul className="mt-2.5 space-y-1 text-[11.5px] text-secondary">
+                    {previewAtsActionableWarnings.map((warning) => (
+                      <li key={warning.id} className="flex items-start gap-1.5">
+                        <span aria-hidden="true" className="text-warning">
+                          •
+                        </span>
+                        <span>{warning.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
 
               {/* Extracted Sections Summary */}
@@ -478,12 +504,48 @@ function CvImportModalInner({
                 <Button
                   type="button"
                   variant="primary"
-                  onClick={() => onApplyDocument(state.result.document, state.result.fileType)}
+                  onClick={() =>
+                    onApplyDocument(state.result.document, state.result.fileType, "none")
+                  }
                   className="min-h-[44px] px-4 text-[13px]"
                 >
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                   <span>Terapkan ke Lembar CV</span>
                 </Button>
+              </div>
+
+              {/* Actionable 1-Click Post-Import ATS Handoff */}
+              <div
+                data-testid="import-post-handoff"
+                className="rounded-md border border-outline/80 bg-neutral/50 p-3"
+              >
+                <p className="text-[11.5px] font-semibold text-primary">
+                  Ingin langsung optimalkan skor ATS setelah impor?
+                </p>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    data-testid="import-apply-open-ats"
+                    onClick={() =>
+                      onApplyDocument(state.result.document, state.result.fileType, "ats")
+                    }
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-sm border border-outline bg-surface px-3 text-[12px] font-semibold text-primary transition-colors hover:bg-neutral focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px]"
+                  >
+                    <Gauge className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
+                    <span>Terapkan &amp; Cek ATS</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="import-apply-open-interview"
+                    onClick={() =>
+                      onApplyDocument(state.result.document, state.result.fileType, "interview")
+                    }
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-sm border border-tertiary/40 bg-tertiary/10 px-3 text-[12px] font-semibold text-tertiary transition-colors hover:bg-tertiary hover:text-on-tertiary focus-visible:outline-2 focus-visible:outline-tertiary sm:min-h-[36px]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Optimalkan di Wawancara AI</span>
+                  </button>
+                </div>
               </div>
             </div>
           ) : null}

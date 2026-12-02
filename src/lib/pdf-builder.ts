@@ -7,6 +7,9 @@ import {
   toSafeHref,
   type CvDocument,
 } from "./cv-schema";
+import { normalizePdfText } from "./pdf-text";
+
+export { normalizePdfText };
 
 /** Exact A4 dimensions and 14mm x 15mm margins in PDF points (1 CSS px at 96 DPI = 0.75 pt). */
 const PX_TO_PT = 0.75;
@@ -42,6 +45,59 @@ function getSourceSerifFontPaths(): Record<keyof typeof FONT_FILES, string> {
     italic: path.join(baseDir, FONT_FILES.italic),
     semiBoldItalic: path.join(baseDir, FONT_FILES.semiBoldItalic),
     bold: path.join(baseDir, FONT_FILES.bold),
+  };
+}
+
+function normalizeDocumentForPdf(doc: CvDocument): CvDocument {
+  const n = normalizePdfText;
+  return {
+    ...doc,
+    fullName: n(doc.fullName),
+    headline: n(doc.headline),
+    contact: {
+      email: n(doc.contact.email),
+      phone: n(doc.contact.phone),
+      location: n(doc.contact.location),
+      linkedin: n(doc.contact.linkedin),
+      portfolio: n(doc.contact.portfolio),
+    },
+    summary: n(doc.summary),
+    experiences: doc.experiences.map((exp) => ({
+      ...exp,
+      company: n(exp.company),
+      role: n(exp.role),
+      location: n(exp.location ?? ""),
+      period: n(exp.period),
+      highlights: exp.highlights.map(n),
+    })),
+    projects: (doc.projects ?? []).map((proj) => ({
+      ...proj,
+      name: n(proj.name),
+      role: n(proj.role),
+      context: n(proj.context ?? ""),
+      period: n(proj.period),
+      highlights: proj.highlights.map(n),
+    })),
+    educations: doc.educations.map((edu) => ({
+      ...edu,
+      institution: n(edu.institution),
+      degree: n(edu.degree),
+      fieldOfStudy: n(edu.fieldOfStudy ?? ""),
+      location: n(edu.location ?? ""),
+      period: n(edu.period),
+      gpa: n(edu.gpa ?? ""),
+      highlights: (edu.highlights ?? []).map(n),
+    })),
+    organizations: doc.organizations.map((org) => ({
+      ...org,
+      organization: n(org.organization),
+      role: n(org.role),
+      location: n(org.location ?? ""),
+      period: n(org.period),
+      highlights: org.highlights.map(n),
+    })),
+    skills: doc.skills.map(n),
+    certifications: doc.certifications.map(n),
   };
 }
 
@@ -121,7 +177,7 @@ function lineGapForMultiplier(
  * with embedded Source Serif 4 typography, clickable contact links, and 1:1 editor parity.
  */
 export async function buildCvPdfBuffer(rawDoc: CvDocument): Promise<Buffer> {
-  const doc = sanitizeCvForExport(rawDoc);
+  const doc = normalizeDocumentForPdf(sanitizeCvForExport(rawDoc));
   const labels = getSectionLabels(doc.cvLocale);
   const orderedSections = getOrderedSectionKeys(doc);
   const fontPaths = getSourceSerifFontPaths();
@@ -185,9 +241,10 @@ export async function buildCvPdfBuffer(rawDoc: CvDocument): Promise<Buffer> {
     const BULLET_LIST_MT = 4 * PX_TO_PT; // 3pt (mt-1)
 
     const measureBodyHeight = (text: string, width: number): number => {
+      const safeText = normalizePdfText(text);
       pdf.font(FONT_REGULAR).fontSize(BODY_SIZE);
       const lineGap = lineGapForMultiplier(pdf, BODY_SIZE, 1.45);
-      return pdf.heightOfString(text, { width, lineGap });
+      return pdf.heightOfString(safeText, { width, lineGap });
     };
 
     const measureSectionHeadingHeight = (): number => {
@@ -198,7 +255,7 @@ export async function buildCvPdfBuffer(rawDoc: CvDocument): Promise<Buffer> {
     };
 
     const drawSectionHeading = (title: string) => {
-      const upper = title.toUpperCase();
+      const upper = normalizePdfText(title).toUpperCase();
       pdf.font(FONT_BOLD).fontSize(HEADING_SIZE).fillColor("#000000");
       const lineGap = lineGapForMultiplier(pdf, HEADING_SIZE, 1.35);
       const textH = pdf.heightOfString(upper, {
