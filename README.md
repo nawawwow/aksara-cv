@@ -3,12 +3,29 @@
 > **Google Docs-style Pure Harvard ATS CV studio berbahasa Indonesia berbasis Next.js — gratis tanpa paywall saat unduh PDF & DOCX, dengan lembaran A4 actual-fit multi-halaman, skor ATS live, dan kenyamanan penuh di HP maupun desktop.**
 
 [![Version](https://img.shields.io/badge/Version-1.10.0-111827?style=flat-square)](./CHANGELOG.md)
+[![CI](https://github.com/nawawwow/aksara-cv/actions/workflows/ci.yml/badge.svg)](https://github.com/nawawwow/aksara-cv/actions/workflows/ci.yml)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-0D6E4F?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-0D6E4F?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Design System](https://img.shields.io/badge/Design_Spec-DESIGN.md-B45309?style=flat-square)](./DESIGN.md)
 [![Brand Book](https://img.shields.io/badge/Brand_Book-BRAND.md-0D6E4F?style=flat-square)](./BRAND.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-4B5563?style=flat-square)](./LICENSE)
+
+**Live Demo:** [aksara-cv.nawawwow.my.id](https://aksara-cv.nawawwow.my.id) · **Release & Demo Videos:** [v1.10.0](https://github.com/nawawwow/aksara-cv/releases/tag/v1.10.0)
+
+---
+
+## Visual Showcase & Demo
+
+![AksaraCV Desktop Pure Harvard A4 Editor](./docs/images/desktop-editor.png)
+
+| Slide-Over ATS Diagnostics & JD Matcher | Distraction-Free AI Interview Studio (`/wawancara`) | Mobile Fit-to-Width A4 Editor (`390×844`) |
+| :---: | :---: | :---: |
+| ![AksaraCV ATS Diagnostics Drawer](./docs/images/desktop-ats-drawer.png) | ![AksaraCV AI Career Coach Interview Studio](./docs/images/desktop-interview.png) | ![AksaraCV Mobile A4 Editor](./docs/images/mobile-editor.png) |
+
+**Video Walkthroughs (GitHub Release `v1.10.0`):**
+- [Desktop Walkthrough Video (16:9 MP4)](https://github.com/nawawwow/aksara-cv/releases/download/v1.10.0/aksara-cv-demo-desktop-16x9.mp4)
+- [Mobile Walkthrough Video (9:16 MP4)](https://github.com/nawawwow/aksara-cv/releases/download/v1.10.0/aksara-cv-demo-mobile-9x16.mp4)
 
 ---
 
@@ -41,8 +58,11 @@ AksaraCV uses the **Next.js 16 App Router** with clear boundaries between the in
 
 ```mermaid
 flowchart LR
-    User["Job Seeker (Mobile / Desktop)"] --> Editor["Inline Pure Harvard A4 Studio (/)"]
-    User --> Interview["Distraction-Free AI Interview (/wawancara)"]
+    User["Job Seeker (Mobile / Desktop)"] --> EdgeWAF["Vercel Edge WAF & Security Headers"]
+    EdgeWAF --> Editor["Inline Pure Harvard A4 Studio (/)"]
+    EdgeWAF --> Interview["Distraction-Free AI Interview (/wawancara)"]
+    Editor --> Analytics["Vercel Web Analytics & Speed Insights"]
+    Interview --> Analytics
     Editor --> Zoom["Actual-Fit 794px Canvas & Zoom Engine"]
     Editor --> Store["Single-Document Store (Zustand + IndexedDB)"]
     Interview --> Store
@@ -58,6 +78,14 @@ flowchart LR
     Editor --> DocxAPI["POST /api/export/docx (OOXML Builder)"]
     Editor --> PrintMirror["Semantic Print Mirror (#aksara-a4-print-sheet)"]
     Editor -. "Opt-in (NEXT_PUBLIC_ENABLE_AI=true)" .-> AiAPI["POST /api/ai/rewrite (Gemini / Fallback)"]
+    ImportAPI --> Upstash["Upstash Redis (Sliding-Window Rate Limit & Feature Metrics)"]
+    TranslateAPI --> Upstash
+    InterviewAPI --> Upstash
+    TtsAPI --> Upstash
+    PdfAPI --> Upstash
+    DocxAPI --> Upstash
+    AiAPI --> Upstash
+    MetricsAPI["GET /api/metrics (Bearer-Protected Snapshot)"] --> Upstash
     PdfAPI --> PDF["Direct ATS-Safe .pdf Download"]
     DocxAPI --> DOCX["ATS-Safe .docx Download"]
     PrintMirror --> PrintFallback["@media print Fallback (Ctrl+P)"]
@@ -76,7 +104,7 @@ aksara-cv/
 ├── README.md                  # Project overview & developer onboarding
 ├── .env.local.example         # Environment variable reference template
 ├── .github/workflows/ci.yml   # GitHub Actions CI verification pipeline
-├── docs/                      # Architecture Decision Records (ADRs 0001–0005), PRD, RFC & QA plans
+├── docs/                      # Architecture Decision Records (ADRs 0001–0005), PRD, RFC, QA plans & README showcase images/
 ├── e2e/                       # Playwright desktop & mobile end-to-end test suite
 ├── public/
 │   ├── brand/                 # Segel Aksara vector logos, symbols, PWA icons & 1200×630 OG card masters
@@ -87,14 +115,14 @@ aksara-cv/
 ├── vitest.config.mts          # Vitest ESM unit/integration test configuration
 └── src/
     ├── app/                   # App Router entry (/ editor, /wawancara, icon.svg, apple-icon.png, opengraph-image.png, redirects, robots/sitemap)
-    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, /api/ai/interview, /api/ai/tts, /api/ai/import-cv, /api/ai/translate, opt-in /api/ai/rewrite)
+    │   └── api/               # Route handlers (/api/export/pdf, /api/export/docx, /api/ai/interview, /api/ai/tts, /api/ai/import-cv, /api/ai/translate, /api/metrics, opt-in /api/ai/rewrite)
     ├── components/
     │   ├── ats/               # ATS score gauge & JD keyword gap diagnostics
     │   ├── editor/            # Header bar, inline A4 sheet, pagination, zoom, import & translate modals, drawers, dialogs & toast
     │   ├── interview/         # Distraction-free /wawancara AI Career Coach & single-call TTS hook
     │   ├── preview/           # Semantic Pure Harvard A4 print mirror & sample renderer
     │   └── ui/                # Brand lockups (AksaraLogo, AksaraMark) & UI primitives (Button, Input, AtsBadge, DossierCard)
-    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, ai-interview, ai-import, ai-translate, ai-route-guard, gemini-client, pdf-text, pdf-builder, docx-builder, export-pdf, rate-limit, request-ip)
+    ├── lib/                   # Pure domain logic (cv-schema, ats-scorer, ai-interview, ai-import, ai-translate, ai-route-guard, gemini-client, pdf-text, pdf-builder, docx-builder, export-pdf, rate-limit, redis, usage-metrics, request-ip)
     ├── store/                 # Single-document Zustand store & IndexedDB/localStorage/memory adapter
     └── styles/                # Tailwind CSS v4 tokens, portable W3C/CSS brand tokens (styles/brand/), inline field cues & @media print rules
 ```
@@ -141,6 +169,9 @@ Configure `.env.local` based on [`.env.local.example`](./.env.local.example). Co
 | `AI_MODEL_NAME` | Target Gemini model identifier used by `/api/ai/interview`, `/api/ai/import-cv`, `/api/ai/translate` (defaults to `gemini-4-hydrogen`), and `/api/ai/rewrite` | `string` | `gemini-4-hydrogen` | No |
 | `AI_TTS_MODEL_NAME` | Target Gemini TTS model identifier used by `/api/ai/tts` via Interactions API | `string` | `gemini-3.8-flash-tts` | No |
 | `AI_TTS_VOICE` | Prebuilt studio voice name used by `/api/ai/tts` | `string` | `Sulafat` | No |
+| `KV_REST_API_URL` / `UPSTASH_REDIS_REST_URL` | Optional Upstash Redis REST endpoint for distributed sliding-window rate limiting & aggregate feature metrics | `string` | `""` | No |
+| `KV_REST_API_TOKEN` / `UPSTASH_REDIS_REST_TOKEN` | Optional Upstash Redis REST token paired with the REST endpoint (falls back to in-memory limiter if omitted) | `string` | `""` | No |
+| `METRICS_READ_TOKEN` | Bearer token required by `GET /api/metrics` (endpoint returns HTTP `404` when unset) | `string` | `""` | No |
 | `NEXT_ALLOWED_DEV_ORIGINS` | Optional comma-separated extra dev hostnames/IPs allowed for Next.js 16 HMR | `string` | `""` | No |
 
 ---
@@ -201,7 +232,7 @@ Run targeted single tests first during development, then run full static checks,
 # Run a single unit test file
 npm test -- src/lib/ats-scorer.test.ts
 
-# Run the complete Vitest suite (27 files, 136 tests)
+# Run the complete Vitest suite (30 files, 161 tests)
 npm test
 
 # Formatting, linting, and strict TypeScript checks
