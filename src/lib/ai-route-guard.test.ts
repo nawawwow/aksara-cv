@@ -36,6 +36,8 @@ describe("ai-route-guard & gemini-client shared helpers", () => {
 
     limiter.reset();
     expect(limiter.check(req()).allowed).toBe(true);
+    await expect(limiter.checkAsync(req())).resolves.toEqual({ allowed: true });
+    await expect(limiter.checkAsync(req())).resolves.toMatchObject({ allowed: false });
   });
 
   it("enforces Content-Length and UTF-8 body byte caps and rejects malformed JSON", async () => {

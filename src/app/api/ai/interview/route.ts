@@ -33,6 +33,7 @@ import {
   type CvLocale,
 } from "@/lib/cv-schema";
 import { callGeminiStructuredJson, DEFAULT_GEMINI_MODEL } from "@/lib/gemini-client";
+import { recordUsageMetric } from "@/lib/usage-metrics";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -490,7 +491,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
   let actionLabel = "unknown";
 
-  const rateLimit = interviewRateLimiter.check(request);
+  const rateLimit = await interviewRateLimiter.checkAsync(request);
   if (!rateLimit.allowed) {
     logAiRouteTelemetry(ROUTE_PATH, {
       action: actionLabel,
@@ -615,6 +616,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         rateLimited: false,
         targetPageLength,
       });
+      void recordUsageMetric("interview_finalize");
       return NextResponse.json(result, {
         status: 200,
         headers: { "Cache-Control": "no-store" },
@@ -652,6 +654,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       rateLimited: false,
       targetPageLength,
     });
+    if (action === "start") {
+      void recordUsageMetric("interview_start");
+    }
     return NextResponse.json(result, {
       status: 200,
       headers: { "Cache-Control": "no-store" },

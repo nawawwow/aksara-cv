@@ -1,23 +1,25 @@
 import { NextResponse } from "next/server";
+import { buildRateLimitResponse, createAiRouteRateLimiter } from "@/lib/ai-route-guard";
 import { cvDocumentSchema, normalizeLegacyCvInput } from "@/lib/cv-schema";
 import { buildCvPdfBuffer, sanitizePdfDownloadFilename } from "@/lib/pdf-builder";
-import { createSlidingWindowRateLimiter } from "@/lib/rate-limit";
-import { getClientIp } from "@/lib/request-ip";
+import { recordUsageMetric } from "@/lib/usage-metrics";
 
 export const runtime = "nodejs";
 
 const MAX_PDF_PAYLOAD_BYTES = 512 * 1024;
 
-const pdfPerIpLimiter = createSlidingWindowRateLimiter({
-  limit: 30,
+const pdfRateLimiter = createAiRouteRateLimiter({
+  ipLimit: 30,
+  globalLimit: 300,
   windowMs: 60_000,
+  keyPrefix: "export-pdf",
 });
 
 /**
  * Resets in-memory PDF export rate limiter (intended for deterministic integration tests).
  */
 export function resetPdfRateLimiter(): void {
-  pdfPerIpLimiter.reset();
+  pdfRateLimiter.reset();
 }
 
 function toSafeIndonesianValidationMessage(rawMessage: string | undefined): string {
@@ -45,18 +47,12 @@ function logExportTelemetry(status: number, durationMs: number): void {
 export async function POST(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
 
-  const limitResult = pdfPerIpLimiter.check(getClientIp(request));
+  const limitResult = await pdfRateLimiter.checkAsync(request);
   if (!limitResult.allowed) {
-    const retryAfter = Math.max(limitResult.retryAfterSeconds, 1);
     logExportTelemetry(429, Date.now() - startedAt);
-    return NextResponse.json(
-      { error: "Terlalu banyak permintaan ekspor PDF. Silakan tunggu beberapa saat." },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(retryAfter),
-        },
-      }
+    return buildRateLimitResponse(
+      "Terlalu banyak permintaan ekspor PDF. Silakan tunggu beberapa saat.",
+      limitResult.retryAfterSeconds
     );
   }
 
@@ -117,6 +113,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const filename = sanitizePdfDownloadFilename(doc.fullName);
 
     logExportTelemetry(200, Date.now() - startedAt);
+    void recordUsageMetric("pdf_export");
 
     return new NextResponse(new Uint8Array(pdfBuffer), {
       status: 200,

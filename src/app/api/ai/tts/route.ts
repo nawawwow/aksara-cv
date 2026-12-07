@@ -8,6 +8,7 @@ import {
   parseJsonRequestBody,
 } from "@/lib/ai-route-guard";
 import { callGeminiInteractionsTts } from "@/lib/gemini-client";
+import { recordUsageMetric } from "@/lib/usage-metrics";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -97,7 +98,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const startedAt = Date.now();
   let charCount = 0;
 
-  const limitCheck = ttsRateLimiter.check(request);
+  const limitCheck = await ttsRateLimiter.checkAsync(request);
   if (!limitCheck.allowed) {
     logTtsTelemetry({
       status: 429,
@@ -215,6 +216,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       bytes: audioBuffer.length,
       rateLimited: false,
     });
+    void recordUsageMetric("tts_play");
 
     return new NextResponse(new Uint8Array(audioBuffer), {
       status: 200,

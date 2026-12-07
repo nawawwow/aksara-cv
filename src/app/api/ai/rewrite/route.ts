@@ -15,6 +15,7 @@ import {
 } from "@/lib/ai-route-guard";
 import { cvLocaleSchema, type CvLocale } from "@/lib/cv-schema";
 import { callGeminiStructuredJson, DEFAULT_GEMINI_MODEL } from "@/lib/gemini-client";
+import { recordUsageMetric } from "@/lib/usage-metrics";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -157,7 +158,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const limitCheck = rewriteRateLimiter.check(request);
+  const limitCheck = await rewriteRateLimiter.checkAsync(request);
   if (!limitCheck.allowed) {
     logRewriteTelemetry({
       status: 429,
@@ -250,6 +251,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       cvLocale,
       mode,
     });
+    void recordUsageMetric("ai_rewrite");
     return NextResponse.json(
       { suggestions: validatedOutput.suggestions, source: "gemini" },
       { status: 200, headers: { "Cache-Control": "no-store" } }

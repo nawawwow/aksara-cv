@@ -32,7 +32,16 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 
+# Local Demo & Playwright Artifacts
+/.playwright-mcp/
+/demo/
+
 # OS & Editor
 .DS_Store
 Thumbs.db
 *.pem
+
+# Local Playwright & Demo Media
+.playwright-mcp/
+/demo/
+
