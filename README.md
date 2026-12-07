@@ -2,7 +2,7 @@
 
 > **Google Docs-style Pure Harvard ATS CV studio berbahasa Indonesia berbasis Next.js — gratis tanpa paywall saat unduh PDF & DOCX, dengan lembaran A4 actual-fit multi-halaman, skor ATS live, dan kenyamanan penuh di HP maupun desktop.**
 
-[![Version](https://img.shields.io/badge/Version-1.10.0-111827?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.11.0-111827?style=flat-square)](./CHANGELOG.md)
 [![CI](https://github.com/nawawwow/aksara-cv/actions/workflows/ci.yml/badge.svg)](https://github.com/nawawwow/aksara-cv/actions/workflows/ci.yml)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-0D6E4F?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -11,7 +11,7 @@
 [![Brand Book](https://img.shields.io/badge/Brand_Book-BRAND.md-0D6E4F?style=flat-square)](./BRAND.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-4B5563?style=flat-square)](./LICENSE)
 
-**Live Demo:** [aksara-cv.nawawwow.my.id](https://aksara-cv.nawawwow.my.id) · **Release & Demo Videos:** [v1.10.0](https://github.com/nawawwow/aksara-cv/releases/tag/v1.10.0)
+**Live Demo:** [aksara-cv.nawawwow.my.id](https://aksara-cv.nawawwow.my.id) · **Release & Demo Videos:** [v1.11.0](https://github.com/nawawwow/aksara-cv/releases/tag/v1.11.0)
 
 ---
 
@@ -23,9 +23,9 @@
 | :---: | :---: | :---: |
 | ![AksaraCV ATS Diagnostics Drawer](./docs/images/desktop-ats-drawer.png) | ![AksaraCV AI Career Coach Interview Studio](./docs/images/desktop-interview.png) | ![AksaraCV Mobile A4 Editor](./docs/images/mobile-editor.png) |
 
-**Video Walkthroughs (GitHub Release `v1.10.0`):**
-- [Desktop Walkthrough Video (16:9 MP4)](https://github.com/nawawwow/aksara-cv/releases/download/v1.10.0/aksara-cv-demo-desktop-16x9.mp4)
-- [Mobile Walkthrough Video (9:16 MP4)](https://github.com/nawawwow/aksara-cv/releases/download/v1.10.0/aksara-cv-demo-mobile-9x16.mp4)
+**Video Walkthroughs (GitHub Release `v1.11.0`):**
+- [Desktop Walkthrough Video (16:9 MP4)](https://github.com/nawawwow/aksara-cv/releases/download/v1.11.0/aksara-cv-demo-desktop-16x9.mp4)
+- [Mobile Walkthrough Video (9:16 MP4)](https://github.com/nawawwow/aksara-cv/releases/download/v1.11.0/aksara-cv-demo-mobile-9x16.mp4)
 
 ---
 
