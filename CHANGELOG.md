@@ -5,6 +5,15 @@ All notable changes to **AksaraCV** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0](https://github.com/nawawwow/aksara-cv/compare/v1.10.0...v1.11.0) (2026-12-07)
+
+
+### Added
+
+* **api:** add upstash sliding-window rate limiting and usage metric tracking ([e8fff1e](https://github.com/nawawwow/aksara-cv/commit/e8fff1e0382430ca602c1ab13ffcb4f835d4d0cd))
+* **observability:** add vercel analytics, speed insights, and redis metrics store ([33a7a6c](https://github.com/nawawwow/aksara-cv/commit/33a7a6cb1b741b63cf93b9fc48927aaa3f644b9b))
+* portfolio launch observability, distributed rate limiting, and visual showcase ([0635c55](https://github.com/nawawwow/aksara-cv/commit/0635c553d73d3d56f4df8cbd34e16979cc7757e5))
+
 ## [Unreleased]
 
 ## [1.10.0] - 2026-12-02
