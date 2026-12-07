@@ -18,6 +18,7 @@ import {
 } from "@/lib/ai-route-guard";
 import { hasMeaningfulCvContent, type CvLocale } from "@/lib/cv-schema";
 import { callGeminiStructuredJson, DEFAULT_GEMINI_MODEL } from "@/lib/gemini-client";
+import { recordUsageMetric } from "@/lib/usage-metrics";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -350,7 +351,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   let fileTypeLabel: ImportCvFileType | "unknown" = "unknown";
   let fileBytes = 0;
 
-  const limitCheck = importRateLimiter.check(request);
+  const limitCheck = await importRateLimiter.checkAsync(request);
   if (!limitCheck.allowed) {
     logImportTelemetry({
       fileType: fileTypeLabel,
@@ -632,6 +633,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       durationMs: Date.now() - startedAt,
       rateLimited: false,
     });
+    void recordUsageMetric("cv_import");
 
     return NextResponse.json(responseBody, {
       status: 200,

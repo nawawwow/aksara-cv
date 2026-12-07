@@ -1,48 +1,128 @@
 import { NextResponse } from "next/server";
+import { Ratelimit } from "@upstash/ratelimit";
+import type { Redis } from "@upstash/redis";
 import { createSlidingWindowRateLimiter } from "./rate-limit";
+import { getUpstashRedis } from "./redis";
 import { getClientIp } from "./request-ip";
 
 export interface AiRouteRateLimitConfig {
   ipLimit: number;
-  globalLimit: number;
+  globalLimit?: number;
   windowMs: number;
   keyPrefix?: string;
+  /** Optional Upstash Redis override (intended for deterministic distributed rate-limit tests). */
+  redisClient?: Redis | null;
 }
 
+export type AiRouteRateLimitResult =
+  { allowed: true } | { allowed: false; retryAfterSeconds: number };
+
 export interface AiRouteRateLimiter {
-  check: (request: Request) => { allowed: true } | { allowed: false; retryAfterSeconds: number };
+  check: (request: Request) => AiRouteRateLimitResult;
+  checkAsync: (request: Request) => Promise<AiRouteRateLimitResult>;
   reset: () => void;
 }
 
 /**
- * Creates paired per-IP and global sliding-window rate limiters for stateless AI routes.
+ * Creates paired per-IP and global sliding-window rate limiters for stateless API routes,
+ * upgrading automatically to distributed Upstash Redis sliding windows when configured.
  */
 export function createAiRouteRateLimiter(config: AiRouteRateLimitConfig): AiRouteRateLimiter {
-  const { ipLimit, globalLimit, windowMs, keyPrefix = "" } = config;
+  const { ipLimit, globalLimit, windowMs, keyPrefix = "", redisClient } = config;
   const perIp = createSlidingWindowRateLimiter({ limit: ipLimit, windowMs });
-  const globalBurst = createSlidingWindowRateLimiter({ limit: globalLimit, windowMs });
+  const globalBurst =
+    globalLimit !== undefined
+      ? createSlidingWindowRateLimiter({ limit: globalLimit, windowMs })
+      : null;
   const prefix = keyPrefix ? `${keyPrefix}:` : "";
 
+  const windowSeconds = Math.max(1, Math.round(windowMs / 1000));
+  const duration = `${windowSeconds} s` as const;
+
+  let cachedRedisRef: Redis | null = null;
+  let cachedIpDistributed: Ratelimit | null = null;
+  let cachedGlobalDistributed: Ratelimit | null = null;
+
+  const getDistributedLimiters = (): { ip: Ratelimit; global: Ratelimit | null } | null => {
+    const redis = redisClient !== undefined ? redisClient : getUpstashRedis();
+    if (!redis) return null;
+
+    if (cachedRedisRef !== redis || !cachedIpDistributed) {
+      cachedRedisRef = redis;
+      cachedIpDistributed = new Ratelimit({
+        redis,
+        limiter: Ratelimit.slidingWindow(ipLimit, duration),
+        prefix: `aksara:rl:${keyPrefix || "default"}:ip`,
+        ephemeralCache: new Map(),
+      });
+      cachedGlobalDistributed =
+        globalLimit !== undefined
+          ? new Ratelimit({
+              redis,
+              limiter: Ratelimit.slidingWindow(globalLimit, duration),
+              prefix: `aksara:rl:${keyPrefix || "default"}:global`,
+              ephemeralCache: new Map(),
+            })
+          : null;
+    }
+
+    return { ip: cachedIpDistributed, global: cachedGlobalDistributed };
+  };
+
+  const checkLocal = (request: Request): AiRouteRateLimitResult => {
+    const clientIp = getClientIp(request);
+    const ipResult = perIp.check(`${prefix}ip:${clientIp}`);
+    const globalResult = globalBurst ? globalBurst.check(`${prefix}global`) : null;
+    if (!ipResult.allowed || (globalResult && !globalResult.allowed)) {
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(
+          ipResult.retryAfterSeconds,
+          globalResult?.retryAfterSeconds ?? 0,
+          1
+        ),
+      };
+    }
+    return { allowed: true };
+  };
+
   return {
-    check(request: Request) {
-      const clientIp = getClientIp(request);
-      const ipResult = perIp.check(`${prefix}ip:${clientIp}`);
-      const globalResult = globalBurst.check(`${prefix}global`);
-      if (!ipResult.allowed || !globalResult.allowed) {
-        return {
-          allowed: false,
-          retryAfterSeconds: Math.max(
-            ipResult.retryAfterSeconds,
-            globalResult.retryAfterSeconds,
-            1
-          ),
-        };
+    check: checkLocal,
+    async checkAsync(request: Request): Promise<AiRouteRateLimitResult> {
+      const distributed = getDistributedLimiters();
+      if (!distributed) {
+        return checkLocal(request);
       }
-      return { allowed: true };
+
+      const clientIp = getClientIp(request);
+      try {
+        const ipRes = await distributed.ip.limit(clientIp);
+        if (!ipRes.success) {
+          return {
+            allowed: false,
+            retryAfterSeconds: Math.max(1, Math.ceil((ipRes.reset - Date.now()) / 1000)),
+          };
+        }
+
+        if (distributed.global) {
+          const globalRes = await distributed.global.limit("__global__");
+          if (!globalRes.success) {
+            return {
+              allowed: false,
+              retryAfterSeconds: Math.max(1, Math.ceil((globalRes.reset - Date.now()) / 1000)),
+            };
+          }
+        }
+
+        return { allowed: true };
+      } catch {
+        // Degrade safely to local in-memory limiter if Upstash encounters transient errors.
+        return checkLocal(request);
+      }
     },
     reset() {
       perIp.reset();
-      globalBurst.reset();
+      globalBurst?.reset();
     },
   };
 }

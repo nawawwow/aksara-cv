@@ -20,6 +20,7 @@ import {
 import { ENGLISH_ACTION_VERBS, INDONESIAN_ACTION_VERBS } from "@/lib/ats-scorer";
 import { hasMeaningfulCvContent, type CvLocale } from "@/lib/cv-schema";
 import { callGeminiStructuredJson, DEFAULT_GEMINI_MODEL } from "@/lib/gemini-client";
+import { recordUsageMetric } from "@/lib/usage-metrics";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -311,7 +312,7 @@ export async function POST(request: Request) {
   const startedAt = Date.now();
   let targetLocaleLabel: CvLocale | "unknown" = "unknown";
 
-  const limitCheck = translateRateLimiter.check(request);
+  const limitCheck = await translateRateLimiter.checkAsync(request);
   if (!limitCheck.allowed) {
     logTranslateTelemetry({
       targetLocale: targetLocaleLabel,
@@ -446,6 +447,7 @@ export async function POST(request: Request) {
       durationMs: Date.now() - startedAt,
       rateLimited: false,
     });
+    void recordUsageMetric("cv_translate");
     return NextResponse.json(responseBody, { status: 200 });
   } catch (err) {
     const classified = classifyUpstreamAiError(err);
