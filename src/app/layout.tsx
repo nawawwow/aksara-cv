@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { JetBrains_Mono, Plus_Jakarta_Sans, Source_Serif_4 } from "next/font/google";
 import "@/styles/globals.css";
 
@@ -57,6 +59,10 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Vercel Edge serves /_vercel/insights/* and /_vercel/speed-insights/* only on Vercel deployments;
+  // skipping them in CI/self-hosted builds prevents 404 MIME console errors during `next start`.
+  const enableVercelTelemetry = process.env.VERCEL === "1";
+
   return (
     <html
       lang="id"
@@ -64,6 +70,12 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-surface-subtle font-sans text-on-surface antialiased print:bg-white">
         {children}
+        {enableVercelTelemetry ? (
+          <>
+            <Analytics />
+            <SpeedInsights />
+          </>
+        ) : null}
       </body>
     </html>
   );
